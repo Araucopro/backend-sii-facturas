@@ -252,11 +252,10 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     expect(mockSubmitEnvioUseCase.execute).toHaveBeenCalled();
     expect(result.invoice.trackId).toBe('TRACK-SII-998877');
 
-    // La carátula en CERTIFICATION (ambiente por defecto) usa siempre los
-    // valores oficiales de certificación, no la resolución configurada
+    // La carátula en CERTIFICATION conserva la fecha configurada y usa número 0.
     expect(mockCreateEnvioUseCase.execute).toHaveBeenCalledWith(
       expect.objectContaining({
-        fchResol: '2014-08-22',
+        fchResol: '2026-09-01',
         nroResol: 0,
         rutEnvia: '76123456-0'
       })
@@ -286,7 +285,7 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     );
   });
 
-  it('en CERTIFICATION emite aunque el emisor no tenga resolución configurada, con la carátula oficial', async () => {
+  it('en CERTIFICATION rechaza antes de consumir folio si falta la fecha de resolución', async () => {
     const emisorSinResolucion = Issuer.create({
       rut: Rut.of('76123456-0'),
       razonSocial: 'Empresa Emisora SpA',
@@ -306,17 +305,13 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
       environment: 'CERTIFICATION'
     };
 
-    const result = await issueInvoiceUseCase.execute(dto);
-
-    expect(result.estado).toBe(InvoiceStatus.SUBMITTED);
-    expect(mockFolioRepo.allocateNextFolio).toHaveBeenCalled();
-    expect(mockCreateEnvioUseCase.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fchResol: '2014-08-22',
-        nroResol: 0,
-        rutEnvia: '76123456-0'
-      })
+    await expect(issueInvoiceUseCase.execute(dto)).rejects.toThrow(
+      FiscalValidationError
     );
+    expect(mockFolioRepo.allocateNextFolio).not.toHaveBeenCalled();
+    expect(mockCreateEnvioUseCase.execute).not.toHaveBeenCalled();
+    expect(mockSubmitEnvioUseCase.execute).not.toHaveBeenCalled();
+    expect(inMemoryInvoiceRepo.saveCalls).toHaveLength(0);
   });
 
   it('rechaza antes de consumir folio si en PRODUCTION el emisor no tiene resolución de autorización configurada', async () => {

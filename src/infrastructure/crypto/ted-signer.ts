@@ -35,9 +35,9 @@ export class TedSigner {
     // Construcción exacta del nodo <DD> para el estándar SII
     const ddXml = `<DD><RE>${re}</RE><TD>${td}</TD><F>${f}</F><FE>${fe}</FE><RR>${rr}</RR><RSR>${rsr}</RSR><MNT>${mnt}</MNT><IT1>${it1}</IT1>${cafXml}<TSTED>${tsted}</TSTED></DD>`;
 
-    // Firma RSA-SHA1 sobre el nodo <DD> completo
+    // El timbre firma el DD sin indentación, en la codificación del archivo DTE.
     const signer = crypto.createSign('RSA-SHA1');
-    signer.update(ddXml);
+    signer.update(TedSigner.getSigningBytes(ddXml));
     const signature = signer.sign(caf.clavePrivadaPem, 'base64');
 
     const rawXml = `<TED version="1.0">${ddXml}<FRMT algoritmo="SHA1withRSA">${signature}</FRMT></TED>`;
@@ -66,7 +66,7 @@ export class TedSigner {
 
     try {
       const verifier = crypto.createVerify('RSA-SHA1');
-      verifier.update(ddXml);
+      verifier.update(TedSigner.getSigningBytes(ddXml));
       return verifier.verify(publicKeyPem, signatureBase64, 'base64');
     } catch {
       return false;
@@ -107,12 +107,14 @@ export class TedSigner {
     return `${dateStr}T${hours}:${minutes}:${seconds}`;
   }
 
+  private static getSigningBytes(ddXml: string): Buffer {
+    return Buffer.from(ddXml.replace(/>\s+</g, '><'), 'latin1');
+  }
+
   private static escapeXml(text: string): string {
     return text
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+      .replace(/>/g, '&gt;');
   }
 }

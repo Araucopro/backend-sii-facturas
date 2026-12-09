@@ -409,7 +409,7 @@ export class InvoicesController {
       'Content-Disposition',
       `attachment; filename="dte-${tipoDteCode}-${folio}.xml"`
     );
-    res.status(HttpStatus.OK).send(xmlContent);
+    res.status(HttpStatus.OK).send(Buffer.from(xmlContent, 'latin1'));
   }
 
   @Get(':folio/envio')
@@ -484,7 +484,7 @@ export class InvoicesController {
       'Content-Disposition',
       `attachment; filename="envio-${tipoDteCode}-${folio}.xml"`
     );
-    res.status(HttpStatus.OK).send(xmlContent);
+    res.status(HttpStatus.OK).send(Buffer.from(xmlContent, 'latin1'));
   }
 
   @Get(':folio/pdf')

@@ -150,7 +150,9 @@ export class MongoInvoiceRepository implements InvoiceRepository {
         comuna: invoice.emisor.comuna,
         ciudad: invoice.emisor.ciudad,
         correo: invoice.emisor.correo,
-        telefono: invoice.emisor.telefono
+        telefono: invoice.emisor.telefono,
+        fchResol: invoice.emisor.fchResol,
+        nroResol: invoice.emisor.nroResol
       },
       receptor: {
         rut: invoice.receptor.rut.toCanonical(),
@@ -207,7 +209,9 @@ export class MongoInvoiceRepository implements InvoiceRepository {
       comuna: doc.emisor.comuna,
       ciudad: doc.emisor.ciudad,
       correo: doc.emisor.correo,
-      telefono: doc.emisor.telefono
+      telefono: doc.emisor.telefono,
+      fchResol: doc.emisor.fchResol,
+      nroResol: doc.emisor.nroResol
     });
 
     const receptor = Receiver.create({

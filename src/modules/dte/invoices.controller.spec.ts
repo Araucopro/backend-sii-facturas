@@ -394,7 +394,7 @@ describe('InvoicesController', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('debe responder con Content-Type application/xml y el contenido firmado con tipoDte por defecto', async () => {
+    it('debe descargar el DTE firmado en ISO-8859-1 con tipoDte por defecto', async () => {
       const receiver = Receiver.create({
         rut: Rut.of('55666777-2'),
         razonSocial: 'Cliente SpA',
@@ -420,7 +420,8 @@ describe('InvoicesController', () => {
       invoice.assignFolio(105);
       invoice.stampTed('<TED>test</TED>');
       invoice.setDteXml('<DTE>test</DTE>');
-      invoice.sign('<Signature>firmado</Signature>');
+      const signedXml = '<DTE><NmbItem>Cajón</NmbItem><Signature/></DTE>';
+      invoice.sign(signedXml);
 
       vi.mocked(invoiceRepositoryMock.findByFolio!).mockResolvedValue(invoice);
 
@@ -446,7 +447,7 @@ describe('InvoicesController', () => {
       );
       expect(resMock.status).toHaveBeenCalledWith(HttpStatus.OK);
       expect(resMock.send).toHaveBeenCalledWith(
-        '<Signature>firmado</Signature>'
+        Buffer.from(signedXml, 'latin1')
       );
     });
   });
@@ -498,9 +499,10 @@ describe('InvoicesController', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('debe responder con el sobre EnvioDTE firmado y tipoDte por defecto', async () => {
+    it('debe descargar el sobre EnvioDTE en ISO-8859-1 con tipoDte por defecto', async () => {
       const invoice = buildSignedInvoice();
-      invoice.attachEnvioDte('<EnvioDTE><SetDTE></SetDTE></EnvioDTE>');
+      const envelopeXml = '<EnvioDTE><SetDTE>Cajón</SetDTE></EnvioDTE>';
+      invoice.attachEnvioDte(envelopeXml);
 
       vi.mocked(invoiceRepositoryMock.findByFolio!).mockResolvedValue(invoice);
 
@@ -526,7 +528,7 @@ describe('InvoicesController', () => {
       );
       expect(resMock.status).toHaveBeenCalledWith(HttpStatus.OK);
       expect(resMock.send).toHaveBeenCalledWith(
-        '<EnvioDTE><SetDTE></SetDTE></EnvioDTE>'
+        Buffer.from(envelopeXml, 'latin1')
       );
     });
   });
