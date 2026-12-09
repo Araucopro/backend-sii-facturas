@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { formatSiiDate, formatSiiTimestamp } from '../xml/sii-timestamps.js';
+import { findNonLatin1CodePoint } from '../xml/xml-encoding.js';
+import { formatSiiBase64 } from './sii-signature-format.js';
 import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
 import { Caf } from '../../domain/folio/entities/caf.entity.js';
 import { Ted } from '../../domain/dte/values/ted.vo.js';
@@ -30,18 +32,24 @@ export class TedSigner {
     const rsr = TedSigner.escapeXml(invoice.receptor.razonSocial.slice(0, 40));
     const mnt = invoice.totales.getTotalClp().toString();
     const it1 = TedSigner.escapeXml(invoice.items[0].nombre.slice(0, 40));
-    const cafXml = caf.cafXml.trim();
     const tsted = formatSiiTimestamp(customTimestamp ?? new Date());
 
-    // Construcción exacta del nodo <DD> para el estándar SII
-    const ddXml = `<DD><RE>${re}</RE><TD>${td}</TD><F>${f}</F><FE>${fe}</FE><RR>${rr}</RR><RSR>${rsr}</RSR><MNT>${mnt}</MNT><IT1>${it1}</IT1>${cafXml}<TSTED>${tsted}</TSTED></DD>`;
+    const ddXml = [
+      '<DD>',
+      `<RE>${re}</RE>`, `<TD>${td}</TD>`, `<F>${f}</F>`, `<FE>${fe}</FE>`,
+      `<RR>${rr}</RR>`, `<RSR>${rsr}</RSR>`, `<MNT>${mnt}</MNT>`, `<IT1>${it1}</IT1>`,
+      caf.cafXml,
+      `<TSTED>${tsted}</TSTED>`,
+      '</DD>'
+    ].join('\n');
 
     // El timbre firma el DD sin indentación, en la codificación del archivo DTE.
     const signer = crypto.createSign('RSA-SHA1');
     signer.update(TedSigner.getSigningBytes(ddXml));
     const signature = signer.sign(caf.clavePrivadaPem, 'base64');
 
-    const rawXml = `<TED version="1.0">${ddXml}<FRMT algoritmo="SHA1withRSA">${signature}</FRMT></TED>`;
+    const rawXml = `<TED version="1.0">\n${ddXml}\n` +
+      `<FRMT algoritmo="SHA1withRSA">${formatSiiBase64(signature)}</FRMT>\n</TED>`;
 
     return Ted.create({
       rawXml,
@@ -94,13 +102,29 @@ export class TedSigner {
   }
 
   private static getSigningBytes(ddXml: string): Buffer {
-    return Buffer.from(ddXml.replace(/>\s+</g, '><'), 'latin1');
+    // A.2.4: quitar declaraciones de namespace y blancos entre tags solo para firmar.
+    const xmlTag = /<\/?[A-Za-z_][\w:.-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
+    const withoutNamespaces = ddXml.replace(xmlTag, (tag) => tag.replace(
+      /("[^"]*"|'[^']*')|[ \t\r\n]+xmlns(?::[\w.-]+)?[ \t\r\n]*=[ \t\r\n]*(?:"[^"]*"|'[^']*')/g,
+      (_, quotedValue?: string) => quotedValue ?? ''
+    ));
+    const normalized = withoutNamespaces.replace(
+      /(<\/?[A-Za-z_][\w:.-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>)[ \t\r\n]+(?=<([/]?)[A-Za-z_])/g,
+      (match, tag: string, nextTagCloses: string) =>
+        nextTagCloses && !tag.startsWith('</') && !tag.endsWith('/>') ? match : tag
+    );
+    if (findNonLatin1CodePoint(normalized) !== undefined) {
+      throw new FiscalValidationError('El TED contiene caracteres no representables en ISO-8859-1');
+    }
+    return Buffer.from(normalized, 'latin1');
   }
 
   private static escapeXml(text: string): string {
     return text
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
   }
 }

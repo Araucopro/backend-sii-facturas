@@ -106,6 +106,14 @@ describe('DteSigner', () => {
     expect(signedXml).toContain(`<Reference URI="#${docId}">`);
     expect(signedXml).toMatch(/<KeyValue>\s*<RSAKeyValue>\s*<Modulus>/);
     expect(signedXml).toMatch(/<X509Data>\s*<X509Certificate>/);
+    const fields = [...signedXml.matchAll(
+      /<(SignatureValue|X509Certificate|Modulus|Exponent|DigestValue)>([^<]+)<\/\1>/g
+    )];
+    expect(fields.map(([, name]) => name).sort()).toEqual(
+      ['DigestValue', 'Exponent', 'Modulus', 'SignatureValue', 'X509Certificate']
+    );
+    expect(fields.every(([, , value]) => value.trim().split('\n').every((line) => line.length <= 76)))
+      .toBe(true);
 
     const isValidSig = DteSigner.verify(signedXml);
     expect(isValidSig).toBe(true);

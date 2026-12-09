@@ -99,7 +99,16 @@ export class CafsController {
       );
     }
 
-    const xmlContent = file.buffer.toString('utf-8');
+    const declaration = file.buffer.subarray(0, 256).toString('latin1');
+    const isLatin1 = /^\s*<\?xml\b[^?]*\bencoding\s*=\s*(['"])ISO-8859-1\1/i.test(declaration);
+    let xmlContent: string;
+    try {
+      xmlContent = isLatin1
+        ? file.buffer.toString('latin1')
+        : new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
+    } catch {
+      throw new BadRequestException('El XML del CAF no se pudo decodificar en UTF-8 o ISO-8859-1');
+    }
 
     const result = await this.importCafUseCase.execute({
       tenantId,

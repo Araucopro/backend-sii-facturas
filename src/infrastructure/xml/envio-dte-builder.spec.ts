@@ -18,6 +18,12 @@ import { XsdValidator } from './xsd-validator.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 
 describe('EnvioDteBuilder', () => {
+  const originalCaf = [
+    "<CAF version='1.0'>",
+    '    <DA><RE>76123456-0</RE><RS>RUT</RS><TD>33</TD><RNG><D>1</D><H>500</H></RNG><FA>2026-09-03</FA><RSAPK><M>0a4O</M><E>Aw==</E></RSAPK><IDK>100</IDK></DA>',
+    '  <FRMA algoritmo="SHA1withRSA">g1AQX0sy8NJugX52k2hTJEZAE9Cuul6pqYBdFxj1N17umW7zG/hAavCALKByHzdYAfZ3LhGTXCai5zNxOo4lDQ==</FRMA>',
+    '</CAF>'
+  ].join('\r\n');
   const { privateKey } = crypto.generateKeyPairSync('rsa', {
     modulusLength: 1024,
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
@@ -63,8 +69,7 @@ describe('EnvioDteBuilder', () => {
       rangoDesde: 1,
       rangoHasta: 500,
       clavePrivadaPem: privateKey,
-      cafXml:
-        '<CAF version="1.0"><DA><RE>76123456-0</RE><RS>RUT</RS><TD>33</TD><RNG><D>1</D><H>500</H></RNG><FA>2026-09-03</FA><RSAPK><M>0a4O</M><E>Aw==</E></RSAPK><IDK>100</IDK></DA><FRMA algoritmo="SHA1withRSA">g1AQX0sy8NJugX52k2hTJEZAE9Cuul6pqYBdFxj1N17umW7zG/hAavCALKByHzdYAfZ3LhGTXCai5zNxOo4lDQ==</FRMA></CAF>',
+      cafXml: originalCaf,
       fechaAutorizacion: new Date('2026-09-03'),
       rutEmisor: Rut.of('76123456-0'),
       activo: true
@@ -134,6 +139,12 @@ describe('EnvioDteBuilder', () => {
     const isValid = EnvioDteBuilder.verify(envioXml);
     expect(isValid).toBe(true);
     expect(DteSigner.verify(envioXml, docId)).toBe(true);
+    expect(signedDteXml).toContain(originalCaf);
+    expect(envioXml).toContain(originalCaf);
+    const signatureValues = [...envioXml.matchAll(/<SignatureValue>([^<]+)<\/SignatureValue>/g)];
+    expect(signatureValues).toHaveLength(2);
+    expect(signatureValues.every(([, value]) => value.trim().split('\n').every((line) => line.length <= 76)))
+      .toBe(true);
     const dteSignature = signedDteXml.match(/<Signature\b[\s\S]*?<\/Signature>/)?.[0];
     expect(dteSignature).toBeDefined();
     expect(envioXml).toContain(dteSignature!);

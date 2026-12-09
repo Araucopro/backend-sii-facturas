@@ -90,7 +90,8 @@ describe('DteXmlRenderer', () => {
     const dd = xml.match(/<DD>[\s\S]*?<\/DD>/)?.[0];
     const frmt = xml.match(/<FRMT\b[^>]*>([^<]+)<\/FRMT>/)?.[1];
 
-    expect(dd).toContain('Cajón de 12" O\'Connor &amp; Cía.');
+    expect(xml).toContain(invoice.tedXml);
+    expect(dd).toContain('Cajón de 12&quot; O&apos;Connor &amp; Cía.');
     if (!dd || !frmt) throw new Error('El DTE no contiene un timbre firmado');
 
     expect(

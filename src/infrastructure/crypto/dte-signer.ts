@@ -2,6 +2,7 @@ import { SignedXml } from 'xml-crypto';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import { formatSiiTimestamp, readSiiTimestamp } from '../xml/sii-timestamps.js';
+import { buildSiiKeyInfo, formatSiiSignature } from './sii-signature-format.js';
 
 export class DteSigner {
   public static sign(
@@ -43,18 +44,7 @@ export class DteSigner {
       digestAlgorithm: 'http://www.w3.org/2000/09/xmldsig#sha1'
     });
 
-    const { modulus, exponent } = certificate.getModulusAndExponent();
-    const cleanCert = certificate.getCleanCertificate();
-
-    // Construir KeyInfo con KeyValue (RSA) y X509Data con saltos de línea para evitar CHR-00002
-    sig.getKeyInfoContent = () => {
-      return (
-        '\n<KeyValue>\n' +
-        `<RSAKeyValue>\n<Modulus>${modulus}</Modulus>\n<Exponent>${exponent}</Exponent>\n</RSAKeyValue>\n` +
-        '</KeyValue>\n' +
-        `<X509Data>\n<X509Certificate>${cleanCert}</X509Certificate>\n</X509Data>`
-      );
-    };
+    sig.getKeyInfoContent = () => buildSiiKeyInfo(certificate);
 
     // 3. Fijar TmstFirma antes de calcular el digest de Documento.
     const tsted = readSiiTimestamp(cleanXml, 'TSTED');
@@ -74,17 +64,12 @@ export class DteSigner {
       }
     });
 
-    let signedXmlContent = sig.getSignedXml();
-    // Asegurar saltos de línea para que ninguna línea exceda el buffer del SII (CHR-00002: Line too long)
-    signedXmlContent = signedXmlContent
-      .replace(/<\/Documento><Signature\b/, '</Documento>\n<Signature')
-      .replace(
-        /<\/SignedInfo><SignatureValue>/,
-        '</SignedInfo>\n<SignatureValue>'
-      )
-      .replace(/<\/SignatureValue><KeyInfo>/, '</SignatureValue>\n<KeyInfo>')
-      .replace(/<\/KeyInfo><\/Signature>/, '</KeyInfo>\n</Signature>')
-      .replace(/<\/Signature><\/DTE>/, '</Signature>\n</DTE>');
+    // Insertar solo la firma para no volver a serializar Documento ni el CAF.
+    const signature = formatSiiSignature(sig.getSignatureXml());
+    const signedXmlContent = xmlToSign.replace(
+      /<\/Documento>(?=\s*<\/DTE>)/,
+      () => `</Documento>\n${signature}`
+    );
 
     // 4. Restaurar declaración ISO-8859-1 requerida por el SII
     return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXmlContent}`;

@@ -1,4 +1,4 @@
-import { create, fragment } from 'xmlbuilder2';
+import { create } from 'xmlbuilder2';
 import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import { formatSiiDate, formatSiiTimestamp } from './sii-timestamps.js';
@@ -138,8 +138,9 @@ export class DteXmlRenderer {
       detEle.ele('MontoItem').txt(item.getMontoItemClp().toString());
     }
 
-    // 5. Incrustar el nodo TED intacto
-    docEle.import(fragment(invoice.tedXml));
+    // 5. Reservar el lugar del TED para que el renderizador no reformatee el CAF.
+    const tedMarker = 'TED_SII';
+    docEle.com(tedMarker);
 
     // 6. Valor preliminar para validar el XSD. DteSigner lo fija al firmar.
     docEle.ele('TmstFirma').txt(formatSiiTimestamp(options?.tmstFirma ?? new Date()));
@@ -182,7 +183,9 @@ export class DteXmlRenderer {
         );
     }
 
-    const xml = root.end({ prettyPrint: true });
+    const tedXml = invoice.tedXml;
+    const xml = root.end({ prettyPrint: true })
+      .replace(`<!--${tedMarker}-->`, () => tedXml);
     const nonLatin1CodePoint = findNonLatin1CodePoint(xml);
     if (nonLatin1CodePoint !== undefined) {
       throw new FiscalValidationError(

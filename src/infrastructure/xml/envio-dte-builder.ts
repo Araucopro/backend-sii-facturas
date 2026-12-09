@@ -1,5 +1,6 @@
 import { SignedXml } from 'xml-crypto';
 import { formatSiiTimestamp, readSiiTimestamp } from './sii-timestamps.js';
+import { buildSiiKeyInfo, formatSiiSignature } from '../crypto/sii-signature-format.js';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { Rut } from '../../domain/shared/rut.vo.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
@@ -107,18 +108,7 @@ export class EnvioDteBuilder {
       digestAlgorithm: 'http://www.w3.org/2000/09/xmldsig#sha1'
     });
 
-    const { modulus, exponent } = certificate.getModulusAndExponent();
-    const cleanCert = certificate.getCleanCertificate();
-
-    // Construir KeyInfo con KeyValue (RSA) y X509Data con saltos de línea para evitar CHR-00002
-    sig.getKeyInfoContent = () => {
-      return (
-        '\n<KeyValue>\n' +
-        `<RSAKeyValue>\n<Modulus>${modulus}</Modulus>\n<Exponent>${exponent}</Exponent>\n</RSAKeyValue>\n` +
-        '</KeyValue>\n' +
-        `<X509Data>\n<X509Certificate>${cleanCert}</X509Certificate>\n</X509Data>`
-      );
-    };
+    sig.getKeyInfoContent = () => buildSiiKeyInfo(certificate);
 
     const documentTimestamps = cleanedDtes.map((xml) => ({
       tsted: readSiiTimestamp(xml, 'TSTED'),
@@ -141,20 +131,13 @@ export class EnvioDteBuilder {
       }
     });
 
-    const signedXml = sig.getSignedXml();
-    const signatureStart = signedXml.lastIndexOf('</SetDTE>') + '</SetDTE>'.length;
-    // Conservar SetDTE intacto. Los saltos de línea solo separan nodos de la firma del sobre.
-    const signatureTail = signedXml.slice(signatureStart)
-      .replace(/^<Signature\b/, '\n<Signature')
-      .replace(
-        /<\/SignedInfo><SignatureValue>/,
-        '</SignedInfo>\n<SignatureValue>'
-      )
-      .replace(/<\/SignatureValue><KeyInfo>/, '</SignatureValue>\n<KeyInfo>')
-      .replace(/<\/KeyInfo><\/Signature>/, '</KeyInfo>\n</Signature>')
-      .replace(/<\/Signature><\/EnvioDTE>/, '</Signature>\n</EnvioDTE>');
-
-    return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXml.slice(0, signatureStart)}${signatureTail}`;
+    // Insertar solo la firma exterior y conservar SetDTE con los DTE ya firmados.
+    const signature = formatSiiSignature(sig.getSignatureXml());
+    const signedXml = xmlToSign.replace(
+      /<\/SetDTE>(?=\s*<\/EnvioDTE>)/,
+      () => `</SetDTE>\n${signature}`
+    );
+    return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXml}`;
   }
 
   public static verify(envioDteXml: string): boolean {
