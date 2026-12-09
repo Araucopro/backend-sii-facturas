@@ -134,6 +134,9 @@ describe('EnvioDteBuilder', () => {
     const isValid = EnvioDteBuilder.verify(envioXml);
     expect(isValid).toBe(true);
     expect(DteSigner.verify(envioXml, docId)).toBe(true);
+    const dteSignature = signedDteXml.match(/<Signature\b[\s\S]*?<\/Signature>/)?.[0];
+    expect(dteSignature).toBeDefined();
+    expect(envioXml).toContain(dteSignature!);
 
     // Alterar el contenido dentro de SetDTE debe invalidar la firma del sobre
     const tamperedXml = envioXml.replace(
@@ -176,6 +179,18 @@ describe('EnvioDteBuilder', () => {
     const validation = await XsdValidator.validateEnvioDte(envioXml);
     expect(validation.errors).toEqual([]);
     expect(validation.isValid).toBe(true);
+  });
+
+  it('debe rechazar una hora de firma del sobre anterior a la del DTE', () => {
+    const { signedDteXml, cert } = getSignedDte(104);
+
+    expect(() => EnvioDteBuilder.buildAndSign([signedDteXml], cert, {
+      rutEmisor: Rut.of('76123456-0'),
+      rutEnvia: Rut.of('15123456-9'),
+      fchResol: '2026-09-01',
+      nroResol: 0,
+      tmstFirmaEnv: new Date('2026-01-02T12:00:00Z')
+    })).toThrow('El envío requiere TSTED <= TmstFirma <= TmstFirmaEnv');
   });
 
   it('debe rechazar la construcción si no se entregan DTEs', () => {

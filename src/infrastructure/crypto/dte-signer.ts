@@ -1,6 +1,7 @@
 import { SignedXml } from 'xml-crypto';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
+import { formatSiiTimestamp, readSiiTimestamp } from '../xml/sii-timestamps.js';
 
 export class DteSigner {
   public static sign(
@@ -55,8 +56,18 @@ export class DteSigner {
       );
     };
 
-    // 3. Computar firma e insertar después de Documento dentro de DTE
-    sig.computeSignature(cleanXml, {
+    // 3. Fijar TmstFirma antes de calcular el digest de Documento.
+    const tsted = readSiiTimestamp(cleanXml, 'TSTED');
+    const tmstFirma = formatSiiTimestamp(new Date());
+    if (tmstFirma < tsted) {
+      throw new FiscalValidationError('TmstFirma no puede ser anterior a TSTED');
+    }
+    const signatureTimestamp = /<TmstFirma>[^<]*<\/TmstFirma>(?=\s*<\/Documento>)/;
+    if (!signatureTimestamp.test(cleanXml)) {
+      throw new FiscalValidationError('El XML del DTE no contiene TmstFirma en Documento');
+    }
+    const xmlToSign = cleanXml.replace(signatureTimestamp, `<TmstFirma>${tmstFirma}</TmstFirma>`);
+    sig.computeSignature(xmlToSign, {
       location: {
         reference: `//*[local-name()='Documento']`,
         action: 'after'

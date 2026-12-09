@@ -1,6 +1,7 @@
 import { create, fragment } from 'xmlbuilder2';
 import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
+import { formatSiiDate, formatSiiTimestamp } from './sii-timestamps.js';
 import {
   findNonLatin1CodePoint,
   formatUnicodeCodePoint
@@ -25,14 +26,7 @@ export class DteXmlRenderer {
     }
 
     const docId = `F${invoice.folio}T${invoice.tipoDte.code}`;
-    const tmstDate =
-      options?.tmstFirma ??
-      (invoice.fechaEmision.getHours() === 0 &&
-      invoice.fechaEmision.getMinutes() === 0
-        ? new Date()
-        : invoice.fechaEmision);
-    const tmstFirmaStr = DteXmlRenderer.formatIsoTimestamp(tmstDate);
-    const fchEmisStr = DteXmlRenderer.formatDate(invoice.fechaEmision);
+    const fchEmisStr = formatSiiDate(invoice.fechaEmision);
 
     // 1. Declarar ambos namespaces en DTE para conservar el contexto C14N
     // al integrarlo en EnvioDTE.
@@ -147,8 +141,8 @@ export class DteXmlRenderer {
     // 5. Incrustar el nodo TED intacto
     docEle.import(fragment(invoice.tedXml));
 
-    // 6. Timestamp de firma
-    docEle.ele('TmstFirma').txt(tmstFirmaStr);
+    // 6. Valor preliminar para validar el XSD. DteSigner lo fija al firmar.
+    docEle.ele('TmstFirma').txt(formatSiiTimestamp(options?.tmstFirma ?? new Date()));
 
     // 7. Firma XMLDSig (Placeholder estructural para validación de esquema XSD previo a M4)
     if (options?.includeSignaturePlaceholder !== false) {
@@ -197,20 +191,5 @@ export class DteXmlRenderer {
     }
 
     return xml;
-  }
-
-  private static formatDate(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
-  private static formatIsoTimestamp(date: Date): string {
-    const dateStr = DteXmlRenderer.formatDate(date);
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
-    return `${dateStr}T${hours}:${minutes}:${seconds}`;
   }
 }

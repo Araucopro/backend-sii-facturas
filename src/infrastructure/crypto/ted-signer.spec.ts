@@ -68,7 +68,7 @@ describe('TedSigner', () => {
   it('debe construir y firmar el TED con RSA-SHA1 y permitir su verificación criptográfica', () => {
     const invoice = createTestInvoice();
     const caf = createTestCaf();
-    const timestamp = new Date('2026-09-03T12:00:00');
+    const timestamp = new Date('2026-09-03T16:00:00Z');
 
     const ted = TedSigner.generateAndSign(invoice, caf, timestamp);
 

@@ -74,7 +74,9 @@ describe('DteSigner', () => {
     inv.stampTed(ted.rawXml);
 
     const docId = `F${inv.folio}T${inv.tipoDte.code}`;
-    const dteXml = DteXmlRenderer.render(inv);
+    const dteXml = DteXmlRenderer.render(inv, {
+      tmstFirma: new Date('2026-01-02T12:00:00Z')
+    });
     inv.setDteXml(dteXml);
 
     return { invoice: inv, docId, dteXml };
@@ -94,6 +96,8 @@ describe('DteSigner', () => {
 
     const signedXml = DteSigner.sign(dteXml, cert, docId);
 
+    expect(dteXml).toContain('<TmstFirma>2026-01-02T09:00:00</TmstFirma>');
+    expect(signedXml).not.toContain('<TmstFirma>2026-01-02T09:00:00</TmstFirma>');
     expect(signedXml).toBeDefined();
     expect(signedXml).toContain('<?xml version="1.0" encoding="ISO-8859-1"?>');
     expect(signedXml).toContain(

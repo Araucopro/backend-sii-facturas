@@ -152,10 +152,17 @@ export class InvoicesController {
       dto.environment ??
       ((process.env.SII_ENVIRONMENT as SiiEnvironment) || 'CERTIFICATION');
 
+    // Una fecha contable sin hora debe conservar su día al formatearla en Santiago.
+    const dateInput = dto.fechaEmision;
+    const isDateOnly = dateInput && /^\d{4}-\d{2}-\d{2}$/.test(dateInput);
+    const fechaEmision = dateInput
+      ? new Date(isDateOnly ? `${dateInput}T12:00:00Z` : dateInput)
+      : undefined;
+
     // 5. Ejecutar caso de uso de emisión
     const result = await this.issueInvoiceUseCase.execute({
       tenantId,
-      fechaEmision: dto.fechaEmision ? new Date(dto.fechaEmision) : undefined,
+      fechaEmision,
       emisor,
       receptor,
       items,

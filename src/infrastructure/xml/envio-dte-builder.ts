@@ -1,4 +1,5 @@
 import { SignedXml } from 'xml-crypto';
+import { formatSiiTimestamp, readSiiTimestamp } from './sii-timestamps.js';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { Rut } from '../../domain/shared/rut.vo.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
@@ -54,9 +55,6 @@ export class EnvioDteBuilder {
     const tipoDte = options.tipoDte ?? 33;
     const nroDte = signedDteXmls.length;
 
-    const tmstDate = options.tmstFirmaEnv ?? new Date();
-    const tmstStr = EnvioDteBuilder.formatIsoTimestamp(tmstDate);
-
     // 1. Limpiar declaraciones XML y dejar que el DTE herede el namespace del sobre.
     // Se conserva xsi (contexto de C14N de la firma DTE) y el texto interno,
     // porque C14N también los incluye en sus respectivas firmas.
@@ -76,7 +74,7 @@ export class EnvioDteBuilder {
       `  <RutReceptor>${rutReceptorStr}</RutReceptor>\n` +
       `  <FchResol>${fchResol}</FchResol>\n` +
       `  <NroResol>${nroResol}</NroResol>\n` +
-      `  <TmstFirmaEnv>${tmstStr}</TmstFirmaEnv>\n` +
+      `  <TmstFirmaEnv></TmstFirmaEnv>\n` +
       `  <SubTotDTE>\n` +
       `   <TpoDTE>${tipoDte}</TpoDTE>\n` +
       `   <NroDTE>${nroDte}</NroDTE>\n` +
@@ -122,17 +120,32 @@ export class EnvioDteBuilder {
       );
     };
 
-    sig.computeSignature(unsignedEnvioXml, {
+    const documentTimestamps = cleanedDtes.map((xml) => ({
+      tsted: readSiiTimestamp(xml, 'TSTED'),
+      tmstFirma: readSiiTimestamp(xml, 'TmstFirma')
+    }));
+    const tmstFirmaEnv = formatSiiTimestamp(options.tmstFirmaEnv ?? new Date());
+    for (const { tsted, tmstFirma } of documentTimestamps) {
+      if (tsted > tmstFirma || tmstFirma > tmstFirmaEnv) {
+        throw new FiscalValidationError('El envío requiere TSTED <= TmstFirma <= TmstFirmaEnv');
+      }
+    }
+    const xmlToSign = unsignedEnvioXml.replace(
+      '<TmstFirmaEnv></TmstFirmaEnv>',
+      `<TmstFirmaEnv>${tmstFirmaEnv}</TmstFirmaEnv>`
+    );
+    sig.computeSignature(xmlToSign, {
       location: {
         reference: `//*[local-name()='SetDTE']`,
         action: 'after'
       }
     });
 
-    let signedXml = sig.getSignedXml();
-    // Asegurar saltos de línea para que ninguna línea exceda el buffer del SII (CHR-00002: Line too long)
-    signedXml = signedXml
-      .replace(/<\/SetDTE><Signature\b/, '</SetDTE>\n<Signature')
+    const signedXml = sig.getSignedXml();
+    const signatureStart = signedXml.lastIndexOf('</SetDTE>') + '</SetDTE>'.length;
+    // Conservar SetDTE intacto. Los saltos de línea solo separan nodos de la firma del sobre.
+    const signatureTail = signedXml.slice(signatureStart)
+      .replace(/^<Signature\b/, '\n<Signature')
       .replace(
         /<\/SignedInfo><SignatureValue>/,
         '</SignedInfo>\n<SignatureValue>'
@@ -141,7 +154,7 @@ export class EnvioDteBuilder {
       .replace(/<\/KeyInfo><\/Signature>/, '</KeyInfo>\n</Signature>')
       .replace(/<\/Signature><\/EnvioDTE>/, '</Signature>\n</EnvioDTE>');
 
-    return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXml}`;
+    return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXml.slice(0, signatureStart)}${signatureTail}`;
   }
 
   public static verify(envioDteXml: string): boolean {
@@ -190,15 +203,5 @@ export class EnvioDteBuilder {
     // El sobre EnvioDTE ya declara xmlns="http://www.sii.cl/SiiDte" y xmlns:xsi.
     // En el formato oficial del SII (DTE33-ejemplo.xml), el nodo anidado es exactamente <DTE version="1.0">.
     return `<DTE version="1.0">${xml.slice(rootTag.length)}`;
-  }
-
-  private static formatIsoTimestamp(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
   }
 }

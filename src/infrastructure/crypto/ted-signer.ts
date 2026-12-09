@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { formatSiiDate, formatSiiTimestamp } from '../xml/sii-timestamps.js';
 import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
 import { Caf } from '../../domain/folio/entities/caf.entity.js';
 import { Ted } from '../../domain/dte/values/ted.vo.js';
@@ -24,13 +25,13 @@ export class TedSigner {
     const re = invoice.emisor.rut.toCanonical();
     const td = invoice.tipoDte.code.toString();
     const f = invoice.folio.toString();
-    const fe = TedSigner.formatDate(invoice.fechaEmision);
+    const fe = formatSiiDate(invoice.fechaEmision);
     const rr = invoice.receptor.rut.toCanonical();
     const rsr = TedSigner.escapeXml(invoice.receptor.razonSocial.slice(0, 40));
     const mnt = invoice.totales.getTotalClp().toString();
     const it1 = TedSigner.escapeXml(invoice.items[0].nombre.slice(0, 40));
     const cafXml = caf.cafXml.trim();
-    const tsted = TedSigner.formatIsoTimestamp(customTimestamp ?? new Date());
+    const tsted = formatSiiTimestamp(customTimestamp ?? new Date());
 
     // Construcción exacta del nodo <DD> para el estándar SII
     const ddXml = `<DD><RE>${re}</RE><TD>${td}</TD><F>${f}</F><FE>${fe}</FE><RR>${rr}</RR><RSR>${rsr}</RSR><MNT>${mnt}</MNT><IT1>${it1}</IT1>${cafXml}<TSTED>${tsted}</TSTED></DD>`;
@@ -90,21 +91,6 @@ export class TedSigner {
     });
 
     return keyObject.export({ type: 'spki', format: 'pem' }).toString();
-  }
-
-  private static formatDate(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
-  private static formatIsoTimestamp(date: Date): string {
-    const dateStr = TedSigner.formatDate(date);
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
-    return `${dateStr}T${hours}:${minutes}:${seconds}`;
   }
 
   private static getSigningBytes(ddXml: string): Buffer {
