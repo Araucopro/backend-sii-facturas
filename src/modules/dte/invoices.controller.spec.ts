@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { InvoicesController } from './invoices.controller.js';
 import { IssueInvoiceUseCase } from '../../application/use-cases/issue-invoice.use-case.js';
 import { QueryEnvioStatusUseCase } from '../../application/use-cases/query-envio-status.use-case.js';
+import type { QueryDteStatusUseCase } from '../../application/use-cases/query-dte-status.use-case.js';
 import { GenerateDtePdfUseCase } from '../../application/use-cases/generate-dte-pdf.use-case.js';
 import { IssuerRepository } from '../../domain/dte/ports/issuer.repository.js';
 import { InvoiceRepository } from '../../domain/dte/ports/invoice.repository.js';
@@ -71,7 +72,8 @@ describe('InvoicesController', () => {
       queryEnvioStatusUseCaseMock as QueryEnvioStatusUseCase,
       generateDtePdfUseCaseMock as GenerateDtePdfUseCase,
       issuerRepositoryMock as IssuerRepository,
-      invoiceRepositoryMock as InvoiceRepository
+      invoiceRepositoryMock as InvoiceRepository,
+      { execute: vi.fn() } as unknown as QueryDteStatusUseCase
     );
   });
 

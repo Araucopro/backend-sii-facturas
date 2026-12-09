@@ -1,16 +1,21 @@
-import { SiiGateway } from '../../domain/sii/ports/sii-gateway.port.js';
-import {
+import { create } from 'xmlbuilder2';
+import type { XMLBuilder } from 'xmlbuilder2/lib/interfaces.js';
+import type { SiiDteStatusGateway, SiiGateway } from '../../domain/sii/ports/sii-gateway.port.js';
+import type {
   SiiEnvironment,
   SiiSendParams,
   SiiSendResult,
   SiiQueryStatusParams,
   SiiSendStatusResult,
-  SiiSendStatusEnum
+  SiiSendStatusEnum,
+  SiiDteStatusData,
+  SiiDteStatusResult
 } from '../../domain/sii/values/sii-domain.types.js';
 import {
   SiiAuthenticationError,
   SiiConnectionError,
-  SiiSubmissionError
+  SiiSubmissionError,
+  SiiError
 } from '../../domain/sii/errors/sii-domain.error.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import {
@@ -64,7 +69,7 @@ export interface SiiHttpGatewayOptions {
   timeoutMs?: number;
 }
 
-export class SiiHttpGateway implements SiiGateway {
+export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
   private readonly timeoutMs: number;
 
   constructor(options?: SiiHttpGatewayOptions) {
@@ -294,6 +299,74 @@ export class SiiHttpGateway implements SiiGateway {
       glosa,
       rawResponse: responseText
     };
+  }
+
+  public async queryDteStatus(
+    params: SiiDteStatusData & { token: string }
+  ): Promise<SiiDteStatusResult> {
+    const soap = 'http://schemas.xmlsoap.org/soap/envelope/';
+    const xsi = 'http://www.w3.org/2001/XMLSchema-instance';
+    const namespace = 'http://DefaultNamespace';
+    const url = `${this.getBaseUrl('CERTIFICATION')}/DTEWS/services/QueryEstDteAv`;
+    const envelope = create({ version: '1.0', encoding: 'UTF-8' })
+      .ele(soap, 'soapenv:Envelope')
+      .att('xmlns:xsi', xsi)
+      .att('xmlns:xsd', 'http://www.w3.org/2001/XMLSchema');
+    const operation = envelope.ele(soap, 'soapenv:Body')
+      .ele(namespace, 'sii:getEstDteAv')
+      .att(soap, 'soapenv:encodingStyle', 'http://schemas.xmlsoap.org/soap/encoding/');
+    const fields = {
+      RutEmpresa: params.rutEmpresa,
+      DvEmpresa: params.dvEmpresa,
+      RutReceptor: params.rutReceptor,
+      DvReceptor: params.dvReceptor,
+      TipoDte: params.tipoDte,
+      FolioDte: params.folioDte,
+      FechaEmisionDte: params.fechaEmisionDte,
+      MontoDte: params.montoDte,
+      FirmaDte: params.firmaDte,
+      Token: params.token
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      operation.ele(name).att(xsi, 'xsi:type', 'xsd:string').txt(value);
+    }
+
+    const response = await this.postSoap(url, envelope.end(), '""');
+    try {
+      const named = (name: string, namespace?: string) => ({ node }: XMLBuilder) =>
+        'localName' in node && node.localName === name &&
+        (namespace === undefined || ('namespaceURI' in node && node.namespaceURI === namespace));
+      const body = create(response).root().find(named('Body', soap));
+      const rawResponse = body?.find(named('getEstDteAvResponse'))
+        ?.find(named('getEstDteAvReturn'))?.node.textContent?.trim();
+      if (!rawResponse) {
+        throw new SiiError('QueryEstDteAv no devolvió el XML interno esperado');
+      }
+
+      const result = create(rawResponse).root();
+      const header = result.find(named('RESP_HDR'));
+      const detail = result.find(named('RESP_BODY'));
+      if (!header && !detail) {
+        throw new SiiError('El XML de QueryEstDteAv no contiene RESP_HDR ni RESP_BODY');
+      }
+      const textOf = (name: string) => {
+        const matching = named(name);
+        return (detail?.find(matching, false, true) ?? header?.find(matching, false, true))
+          ?.node.textContent ?? null;
+      };
+
+      return {
+        RESP_HDR: header?.toString() ?? null,
+        RESP_BODY: detail?.toString() ?? null,
+        ESTADO: textOf('ESTADO'),
+        GLOSA: textOf('GLOSA'),
+        RECIBIDO: textOf('RECIBIDO'),
+        rawResponse
+      };
+    } catch (error) {
+      if (error instanceof SiiError) throw error;
+      throw new SiiError('No se pudo decodificar la respuesta XML de QueryEstDteAv');
+    }
   }
 
   private async postSoap(

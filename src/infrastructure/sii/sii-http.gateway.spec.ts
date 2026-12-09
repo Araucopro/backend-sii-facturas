@@ -307,6 +307,41 @@ describe('SiiHttpGateway', () => {
     expect(result.glosa).toBe('Envio Procesado');
   });
 
+  it('debe conservar los bloques de QueryEstDteAv y mostrar el estado del DTE', async () => {
+    const header = '<SII:RESP_HDR><SII:ESTADO>0</SII:ESTADO></SII:RESP_HDR>';
+    const body = '<SII:RESP_BODY><RECIBIDO>NO</RECIBIDO><ESTADO>FAU</ESTADO>' +
+      '<GLOSA>Documento No Recibido por el SII</GLOSA><NUMATENCION>641562</NUMATENCION></SII:RESP_BODY>';
+    const innerXml = `<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${header}${body}</SII:RESPUESTA>`;
+    const escaped = innerXml.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(
+      `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+        <soap:Body><getEstDteAvResponse><getEstDteAvReturn>${escaped}</getEstDteAvReturn></getEstDteAvResponse></soap:Body>
+      </soap:Envelope>`
+    ));
+
+    const result = await new SiiHttpGateway().queryDteStatus({
+      rutEmpresa: '76123456',
+      dvEmpresa: '0',
+      rutReceptor: '12345678',
+      dvReceptor: '5',
+      tipoDte: '33',
+      folioDte: '91',
+      fechaEmisionDte: '09-12-2026',
+      montoDte: '11900',
+      firmaDte: 'YXNk',
+      token: 'TOKEN'
+    });
+
+    expect(result).toMatchObject({
+      RESP_HDR: expect.stringContaining('<SII:ESTADO>0</SII:ESTADO>'),
+      RESP_BODY: expect.stringContaining('<NUMATENCION>641562</NUMATENCION>'),
+      ESTADO: 'FAU',
+      GLOSA: 'Documento No Recibido por el SII',
+      RECIBIDO: 'NO',
+      rawResponse: innerXml
+    });
+  });
+
   it('debe lanzar SiiConnectionError ante fallo de red o timeout', async () => {
     const fetchError = new TypeError('fetch failed') as TypeError & {
       cause?: Error & { code?: string };
