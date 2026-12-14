@@ -28,8 +28,7 @@ export class DteXmlRenderer {
     const docId = `F${invoice.folio}T${invoice.tipoDte.code}`;
     const fchEmisStr = formatSiiDate(invoice.fechaEmision);
 
-    // 1. Declarar ambos namespaces en DTE para conservar el contexto C14N
-    // al integrarlo en EnvioDTE.
+    // 1. Construir la vista XML que valida contra el XSD antes de firmar.
     const root = create({ version: '1.0', encoding: 'ISO-8859-1' })
       .ele('http://www.sii.cl/SiiDte', 'DTE', { version: '1.0' })
       .att('xmlns:xsi', 'http://www.w3.org/2001/XMLSchema-instance');

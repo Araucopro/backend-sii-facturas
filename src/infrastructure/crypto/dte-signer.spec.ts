@@ -100,6 +100,7 @@ describe('DteSigner', () => {
     expect(signedXml).not.toContain('<TmstFirma>2026-01-02T09:00:00</TmstFirma>');
     expect(signedXml).toBeDefined();
     expect(signedXml).toContain('<?xml version="1.0" encoding="ISO-8859-1"?>');
+    expect(signedXml).toContain('<DTE version="1.0">');
     expect(signedXml).toContain(
       '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">'
     );
@@ -119,8 +120,11 @@ describe('DteSigner', () => {
     expect(isValidSig).toBe(true);
 
     // Validación formal contra el esquema oficial DTE_v10.xsd
-    const xsdResult = await XsdValidator.validateDte(signedXml);
+    expect((await XsdValidator.validateDte(signedXml)).isValid).toBe(false);
+    const xsdResult = await XsdValidator.validateSignedDte(signedXml);
     expect(xsdResult.isValid).toBe(true);
+    const schemaView = signedXml.replace('<DTE ', '<DTE xmlns="http://www.sii.cl/SiiDte" ');
+    expect(DteSigner.verify(schemaView)).toBe(false);
   });
 
   it('debe invalidar la firma si se altera el contenido de Documento', () => {

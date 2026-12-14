@@ -21,8 +21,8 @@ import { XsdValidator } from '../../infrastructure/xml/xsd-validator.js';
 describe('SubmitEnvioDteUseCase', () => {
   let mockAuthUseCase: AuthenticateSiiUseCase;
   let mockSiiGateway: SiiGateway;
-  const validEnvioDteXml =
-    '<EnvioDTE><SetDTE><DTE><Documento ID="F55T33"></Documento></DTE></SetDTE></EnvioDTE>';
+  const dteFragment = '<DTE><Documento ID="F55T33"></Documento></DTE>';
+  const validEnvioDteXml = `<EnvioDTE><SetDTE>${dteFragment}</SetDTE></EnvioDTE>`;
 
   const getSignedInvoice = (
     tenantId = 'tenant-submit',
@@ -119,7 +119,7 @@ describe('SubmitEnvioDteUseCase', () => {
     expect(XsdValidator.validateEnvioDte).toHaveBeenCalledWith(
       validEnvioDteXml
     );
-    expect(DteSigner.verify).toHaveBeenCalledWith(validEnvioDteXml, 'F55T33');
+    expect(DteSigner.verify).toHaveBeenCalledWith(dteFragment, 'F55T33');
     expect(EnvioDteBuilder.verify).toHaveBeenCalledWith(validEnvioDteXml);
     expect(mockSiiGateway.sendDte).toHaveBeenCalledWith(
       expect.objectContaining({ dteReferenceIds: ['F55T33'] })
@@ -161,7 +161,7 @@ describe('SubmitEnvioDteUseCase', () => {
       })
     ).rejects.toThrow(FiscalValidationError);
 
-    expect(DteSigner.verify).toHaveBeenCalledWith(validEnvioDteXml, 'F55T33');
+    expect(DteSigner.verify).toHaveBeenCalledWith(dteFragment, 'F55T33');
     expect(mockAuthUseCase.execute).not.toHaveBeenCalled();
     expect(mockSiiGateway.sendDte).not.toHaveBeenCalled();
   });

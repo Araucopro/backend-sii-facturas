@@ -12,6 +12,9 @@ import { EnvioDteBuilder } from '../xml/envio-dte-builder.js';
 
 describe('SiiHttpGateway', () => {
   const originalFetch = globalThis.fetch;
+  const dteFragment = '<DTE><Documento ID="F55T33">Purén</Documento></DTE>';
+  const envioDteXml = '<?xml version="1.0" encoding="ISO-8859-1"?>' +
+    `<EnvioDTE><SetDTE>${dteFragment}</SetDTE></EnvioDTE>`;
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -106,8 +109,6 @@ describe('SiiHttpGateway', () => {
         );
       });
 
-    const envioDteXml =
-      '<?xml version="1.0" encoding="ISO-8859-1"?><EnvioDTE>Purén</EnvioDTE>';
     const gateway = new SiiHttpGateway();
     const result = await gateway.sendDte({
       env: 'CERTIFICATION',
@@ -133,7 +134,7 @@ describe('SiiHttpGateway', () => {
       'latin1'
     );
     expect(uploadedXml).toBe(envioDteXml);
-    expect(DteSigner.verify).toHaveBeenCalledWith(envioDteXml, 'F55T33');
+    expect(DteSigner.verify).toHaveBeenCalledWith(dteFragment, 'F55T33');
     expect(EnvioDteBuilder.verify).toHaveBeenCalledWith(envioDteXml);
   });
 
@@ -149,7 +150,7 @@ describe('SiiHttpGateway', () => {
         token: 'SESSION_TOKEN_123',
         rutSender: Rut.of('15123456-9'),
         rutCompany: Rut.of('76123456-0'),
-        envioDteXml: '<EnvioDTE>Purén</EnvioDTE>',
+        envioDteXml,
         dteReferenceIds: ['F55T33']
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -170,15 +171,12 @@ describe('SiiHttpGateway', () => {
         token: 'SESSION_TOKEN_123',
         rutSender: Rut.of('15123456-9'),
         rutCompany: Rut.of('76123456-0'),
-        envioDteXml: '<EnvioDTE>Purén</EnvioDTE>',
+        envioDteXml,
         dteReferenceIds: ['F55T33']
       })
     ).rejects.toThrow(FiscalValidationError);
 
-    expect(DteSigner.verify).toHaveBeenCalledWith(
-      '<EnvioDTE>Purén</EnvioDTE>',
-      'F55T33'
-    );
+    expect(DteSigner.verify).toHaveBeenCalledWith(dteFragment, 'F55T33');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -219,7 +217,7 @@ describe('SiiHttpGateway', () => {
         token: 'TOKEN',
         rutSender: Rut.of('15123456-9'),
         rutCompany: Rut.of('76123456-0'),
-        envioDteXml: '<xml>',
+        envioDteXml,
         dteReferenceIds: ['F55T33']
       })
     ).rejects.toThrow(SiiSubmissionError);

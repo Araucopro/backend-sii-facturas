@@ -22,7 +22,6 @@ import {
   findNonLatin1CodePoint,
   formatUnicodeCodePoint
 } from '../xml/xml-encoding.js';
-import { DteSigner } from '../crypto/dte-signer.js';
 import { EnvioDteBuilder } from '../xml/envio-dte-builder.js';
 
 const describeFetchError = (error: unknown): string => {
@@ -172,23 +171,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
       );
     }
 
-    if (!params.dteReferenceIds || params.dteReferenceIds.length === 0) {
-      throw new FiscalValidationError(
-        'El EnvioDTE debe incluir al menos una referencia DTE para validar su firma'
-      );
-    }
-    for (const referenceId of params.dteReferenceIds) {
-      if (!DteSigner.verify(transmittedXml, referenceId)) {
-        throw new FiscalValidationError(
-          `La firma del DTE ${referenceId} no es válida en el XML serializado que se enviará al SII`
-        );
-      }
-    }
-    if (!EnvioDteBuilder.verify(transmittedXml)) {
-      throw new FiscalValidationError(
-        'La firma XMLDSig de SetDTE no es válida en el XML serializado que se enviará al SII'
-      );
-    }
+    EnvioDteBuilder.validateSignatures(transmittedXml, params.dteReferenceIds ?? []);
 
     const blob = new Blob([xmlBuffer], { type: 'text/xml' });
     formData.append('archivo', blob, 'envio.xml');

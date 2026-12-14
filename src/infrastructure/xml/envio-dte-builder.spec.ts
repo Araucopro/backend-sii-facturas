@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import crypto from 'node:crypto';
+import { SignedXml } from 'xml-crypto';
 import { EnvioDteBuilder } from './envio-dte-builder.js';
 import { DteSigner } from '../crypto/dte-signer.js';
+import { buildSiiKeyInfo } from '../crypto/sii-signature-format.js';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { createEphemeralCertificate } from '../crypto/test-cert-helper.js';
 import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
@@ -101,7 +103,7 @@ describe('EnvioDteBuilder', () => {
     const { signedDteXml, cert, docId } = getSignedDte(101);
     const signedDteWithWhitespace = signedDteXml.replace(
       '</DTE>',
-      '\n  </DTE>'
+      '\n<!-- <DTE version="1.0"></DTE> -->\n  </DTE>'
     );
 
     const envioXml = EnvioDteBuilder.buildAndSign(
@@ -138,7 +140,8 @@ describe('EnvioDteBuilder', () => {
     // Verificar firma criptográfica de EnvioDTE sobre el SetDTE (#SetDoc)
     const isValid = EnvioDteBuilder.verify(envioXml);
     expect(isValid).toBe(true);
-    expect(DteSigner.verify(envioXml, docId)).toBe(true);
+    expect(() => EnvioDteBuilder.validateSignatures(envioXml, [docId])).not.toThrow();
+    expect(envioXml).toContain(signedDteWithWhitespace.slice(signedDteWithWhitespace.indexOf('<DTE ')));
     expect(signedDteXml).toContain(originalCaf);
     expect(envioXml).toContain(originalCaf);
     const signatureValues = [...envioXml.matchAll(/<SignatureValue>([^<]+)<\/SignatureValue>/g)];
@@ -171,9 +174,55 @@ describe('EnvioDteBuilder', () => {
       }
     );
 
-    expect(DteSigner.verify(envioXml, first.docId)).toBe(true);
-    expect(DteSigner.verify(envioXml, second.docId)).toBe(true);
+    expect(() => EnvioDteBuilder.validateSignatures(envioXml, [second.docId, first.docId])).not.toThrow();
+    expect(() => EnvioDteBuilder.validateSignatures(envioXml, [first.docId])).toThrow(FiscalValidationError);
+    expect(() => EnvioDteBuilder.validateSignatures(envioXml, [first.docId, 'F999T33'])).toThrow(FiscalValidationError);
     expect(EnvioDteBuilder.verify(envioXml)).toBe(true);
+  });
+
+  it('debe bloquear el patrón del folio 92: firma individual válida solo con la herencia del sobre', () => {
+    const { signedDteXml, cert, docId } = getSignedDte(92);
+    const root = '<DTE version="1.0">';
+    const rootWithNamespaces = '<DTE xmlns="http://www.sii.cl/SiiDte" ' +
+      'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.0">';
+    const originalSignature = /<Signature\b[\s\S]*?<\/Signature>/;
+    const legacyInput = signedDteXml.replace(originalSignature, '').replace(root, rootWithNamespaces);
+    const c14n = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
+    const legacySigner = new SignedXml({
+      privateKey: cert.privateKeyPem,
+      canonicalizationAlgorithm: c14n,
+      signatureAlgorithm: 'http://www.w3.org/2000/09/xmldsig#rsa-sha1'
+    });
+    legacySigner.getKeyInfoContent = () => buildSiiKeyInfo(cert);
+    legacySigner.addReference({
+      xpath: `//*[@ID='${docId}']`,
+      transforms: [c14n],
+      digestAlgorithm: 'http://www.w3.org/2000/09/xmldsig#sha1'
+    });
+    legacySigner.computeSignature(legacyInput);
+    const legacySignature = legacySigner.getSignatureXml();
+    const legacyDte = signedDteXml.replace(originalSignature, () => legacySignature);
+    const options = {
+      rutEmisor: Rut.of('76123456-0'),
+      rutEnvia: Rut.of('15123456-9'),
+      fchResol: '2026-09-01',
+      nroResol: 0
+    };
+    const rejectedEnvelope = EnvioDteBuilder.buildAndSign([legacyDte], cert, options);
+
+    const previousVerifier = new SignedXml({ publicCert: cert.certificatePem });
+    previousVerifier.loadSignature(legacySignature);
+    expect(previousVerifier.checkSignature(rejectedEnvelope)).toBe(true);
+    expect(EnvioDteBuilder.verify(rejectedEnvelope)).toBe(true);
+    expect(DteSigner.verify(legacyDte.replace(root, rootWithNamespaces), docId)).toBe(true);
+    expect(DteSigner.verify(legacyDte, docId)).toBe(false);
+    expect(() => EnvioDteBuilder.validateSignatures(rejectedEnvelope, [docId])).toThrow(
+      `El DTE con referencia ${docId} no tiene una firma XMLDSig individual válida`
+    );
+
+    const fixedEnvelope = EnvioDteBuilder.buildAndSign([signedDteXml], cert, options);
+    expect(DteSigner.verify(signedDteXml, docId)).toBe(true);
+    expect(() => EnvioDteBuilder.validateSignatures(fixedEnvelope, [docId])).not.toThrow();
   });
 
   it('debe generar un sobre que valida contra el esquema EnvioDTE_v10.xsd', async () => {
