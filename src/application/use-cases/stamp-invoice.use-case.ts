@@ -4,11 +4,14 @@ import { Ted } from '../../domain/dte/values/ted.vo.js';
 import { TedSigner } from '../../infrastructure/crypto/ted-signer.js';
 import { TenantMismatchError } from '../../domain/folio/errors/folio-domain.error.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
+import { cafKeyPattern } from '../../domain/folio/caf-environment.js';
+import type { SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
 
 export interface StampInvoiceDto {
   tenantId: string;
   invoice: Invoice;
   caf: Caf;
+  environment?: SiiEnvironment;
   customTimestamp?: Date;
 }
 
@@ -36,6 +39,9 @@ export class StampInvoiceUseCase {
       throw new FiscalValidationError(
         `El CAF corresponde al tipo DTE ${dto.caf.tipoDte.code}, pero la factura es tipo DTE ${dto.invoice.tipoDte.code}`
       );
+    }
+    if (dto.environment && !cafKeyPattern(dto.environment).test(dto.caf.cafXml)) {
+      throw new FiscalValidationError('El CAF no corresponde al ambiente de emisión');
     }
     if (!dto.caf.rutEmisor.equals(dto.invoice.emisor.rut)) {
       throw new FiscalValidationError(

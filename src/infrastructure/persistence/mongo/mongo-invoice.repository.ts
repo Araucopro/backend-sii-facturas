@@ -36,7 +36,7 @@ export class MongoInvoiceRepository implements InvoiceRepository {
 
     if (invoice.idempotencyKey) {
       await this.invoiceModel.findOneAndUpdate(
-        { tenantId: invoice.tenantId, idempotencyKey: invoice.idempotencyKey },
+        { tenantId: invoice.tenantId, tipoDte: invoice.tipoDte.code, idempotencyKey: invoice.idempotencyKey },
         { $set: data },
         { upsert: true, returnDocument: 'after' }
       );

@@ -30,11 +30,12 @@ const CAF_RUT = '76123456-0';
 const CERT_PASSWORD = 'cert-password-e2e';
 
 const certificate = createEphemeralCertificate(CERT_PASSWORD, CAF_RUT);
-const cafKeyPair = crypto.generateKeyPairSync('rsa', {
+const createCafKeys = () => crypto.generateKeyPairSync('rsa', {
   modulusLength: 1024,
   publicKeyEncoding: { type: 'pkcs1', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs1', format: 'pem' }
 });
+const cafKeys = { 33: createCafKeys(), 34: createCafKeys() };
 
 const base64UrlToBase64 = (value: string): string => {
   let base64 = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -44,7 +45,8 @@ const base64UrlToBase64 = (value: string): string => {
   return base64;
 };
 
-const createCafXml = (rangoDesde: number, rangoHasta: number): string => {
+const createCafXml = (rangoDesde: number, rangoHasta: number, tipoDte: 33 | 34 = 33): string => {
+  const cafKeyPair = cafKeys[tipoDte];
   const publicKey = crypto
     .createPublicKey(cafKeyPair.privateKey)
     .export({ format: 'jwk' });
@@ -54,7 +56,7 @@ const createCafXml = (rangoDesde: number, rangoHasta: number): string => {
     <DA>
       <RE>${CAF_RUT}</RE>
       <RS>EMISOR E2E SPA</RS>
-      <TD>33</TD>
+      <TD>${tipoDte}</TD>
       <RNG>
         <D>${rangoDesde}</D>
         <H>${rangoHasta}</H>
@@ -64,7 +66,7 @@ const createCafXml = (rangoDesde: number, rangoHasta: number): string => {
         <M>${base64UrlToBase64(publicKey.n ?? '')}</M>
         <E>${base64UrlToBase64(publicKey.e ?? '')}</E>
       </RSAPK>
-      <IDK>${1000 + rangoDesde}</IDK>
+      <IDK>100</IDK>
     </DA>
     <FRMA algoritmo="SHA1withRSA">AA==</FRMA>
   </CAF>
@@ -216,7 +218,7 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
       .post('/cafs')
       .set('x-tenant-id', tenantId)
       .attach('file', Buffer.from(xmlContent, 'utf-8'), {
-        filename: 'caf_33.xml',
+        filename: 'caf.xml',
         contentType: 'application/xml'
       });
 
@@ -264,11 +266,45 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
       .set('x-tenant-id', tenantId)
       .expect(200);
 
-  const getFolioStatus = (tenantId: string) =>
+  const getFolioStatus = (tenantId: string, tipoDte = 33) =>
     request(server())
       .get('/folios/status')
       .set('x-tenant-id', tenantId)
-      .query({ tipoDte: 33 });
+      .query({ tipoDte });
+
+  it('aísla los CAF 33 y 34 con el mismo rango y permite el mismo folio por tipo', async () => {
+    const tenantId = nextTenantId('exenta');
+    await setupIssuerAndCertificate(tenantId);
+    await importCaf(tenantId, createCafXml(1, 3)).expect(201);
+    const emitirExenta = () => request(server())
+      .post('/invoices')
+      .set('x-tenant-id', tenantId)
+      .set('idempotency-key', 'e2e-34-1')
+      .send({
+        ...invoiceBody,
+        tipoDte: 34,
+        validateXsd: true,
+        items: [{ ...invoiceBody.items[0], esExento: true, descuentoPct: 10, descuentoMonto: 0 }]
+      });
+
+    await emitirExenta().expect(412);
+    expect((await getFolioStatus(tenantId).expect(200)).body.ultimoAsignado).toBe(0);
+    const xml34 = createCafXml(1, 3, 34);
+    await importCaf(tenantId, xml34.replace('<IDK>100</IDK>', '<IDK>300</IDK>')).expect(400);
+    await importCaf(tenantId, xml34).expect(201);
+    const exenta = await emitirExenta().expect(201);
+    expect(exenta.body).toMatchObject({
+      tipoDte: 34, folio: 1,
+      totales: { montoExento: 9000, montoTotal: 9000, montoNeto: 0, tasaIva: 0, montoIva: 0 }
+    });
+    expect((await emitirExenta().expect(200)).body.isDuplicate).toBe(true);
+    expect((await getFolioStatus(tenantId, 34).expect(200)).body.ultimoAsignado).toBe(1);
+    expect((await getFolioStatus(tenantId).expect(200)).body.ultimoAsignado).toBe(0);
+    const afecta = await issueInvoiceValidated(tenantId, 'e2e-33-1');
+    expect(afecta.body).toMatchObject({
+      tipoDte: 33, folio: 1, totales: { montoNeto: 10000, montoIva: 1900, montoTotal: 11900 }
+    });
+  });
 
   it('reimportar el mismo XML de CAF no duplica documentos ni reinicia folios', async () => {
     const tenantId = nextTenantId('duplicado');

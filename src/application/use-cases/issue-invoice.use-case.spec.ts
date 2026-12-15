@@ -118,10 +118,11 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     comuna: 'Providencia'
   });
 
-  const createValidItems = (): InvoiceItem[] => [
+  const createValidItems = (esExento = false): InvoiceItem[] => [
     InvoiceItem.create({
       linea: 1,
       nombre: 'Servicio Cloud Premium',
+      esExento,
       cantidad: Money.fromInteger(1),
       precioUnitario: Money.fromInteger(50000)
     })
@@ -165,7 +166,7 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     mockBuildXmlUseCase = {
       execute: vi.fn().mockImplementation(async ({ invoice }) => {
         invoice.setDteXml(
-          `<DTE version="1.0"><Documento ID="F${invoice.folio}T33"></Documento></DTE>`
+          `<DTE version="1.0"><Documento ID="F${invoice.folio}T${invoice.tipoDte.code}"></Documento></DTE>`
         );
         return { invoice, xml: invoice.dteXml! };
       })
@@ -174,7 +175,7 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     mockSignUseCase = {
       execute: vi.fn().mockImplementation(async ({ invoice }) => {
         invoice.sign(
-          `<DTE version="1.0"><Documento ID="F${invoice.folio}T33"></Documento><Signature>FirmaDTE</Signature></DTE>`
+          `<DTE version="1.0"><Documento ID="F${invoice.folio}T${invoice.tipoDte.code}"><CAF><DA><IDK>100</IDK></DA></CAF></Documento><Signature>FirmaDTE</Signature></DTE>`
         );
         return { invoice, signedDteXml: invoice.signedDteXml! };
       })
@@ -233,7 +234,9 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     // 2. Asignación atómica de folio del CAF
     expect(mockFolioRepo.allocateNextFolio).toHaveBeenCalledWith(
       tenantId,
-      expect.anything()
+      expect.objectContaining({ code: 33 }),
+      'CERTIFICATION',
+      '76123456-0'
     );
 
     // 3. Timbrar DTE (TED)
@@ -339,6 +342,50 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     );
     expect(mockFolioRepo.allocateNextFolio).not.toHaveBeenCalled();
     expect(inMemoryInvoiceRepo.saveCalls).toHaveLength(0);
+  });
+
+  it('selecciona el CAF 34 de certificación y protege la clave frente a un reintento como 33', async () => {
+    const dto = {
+      tenantId, tipoDte: 34, emisor: validIssuer, receptor: validReceiver,
+      items: createValidItems(true), idempotencyKey: 'exenta-1'
+    };
+    const { invoice } = await issueInvoiceUseCase.execute(dto);
+    expect(invoice.tipoDte.code).toBe(34);
+    expect(invoice.totales.getTotalClp()).toBe(50000);
+    expect(mockFolioRepo.allocateNextFolio).toHaveBeenCalledWith(
+      tenantId, expect.objectContaining({ code: 34 }), 'CERTIFICATION', '76123456-0'
+    );
+    await expect(issueInvoiceUseCase.execute({ ...dto, tipoDte: 33 })).rejects.toThrow('Idempotency-Key');
+    expect(mockFolioRepo.allocateNextFolio).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { tipoDte: 34, exento: false, tasaIva: 0 },
+    { tipoDte: 34, exento: true, tasaIva: 19 },
+    { tipoDte: 33, exento: true, tasaIva: 19 },
+    { tipoDte: 61, exento: false, tasaIva: 19 }
+  ])('rechaza una factura inválida antes de reservar folio %o', async ({ tipoDte, exento, tasaIva }) => {
+    await expect(issueInvoiceUseCase.execute({
+      tenantId, tipoDte, tasaIva, emisor: validIssuer, receptor: validReceiver,
+      items: createValidItems(exento)
+    })).rejects.toThrow();
+    expect(mockFolioRepo.allocateNextFolio).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un detalle mixto para el tipo 34 antes de asignar folio', async () => {
+    const items = [
+      ...createValidItems(true),
+      InvoiceItem.create({
+        linea: 2,
+        nombre: 'Servicio afecto',
+        cantidad: Money.fromInteger(1),
+        precioUnitario: Money.fromInteger(1000)
+      })
+    ];
+    await expect(issueInvoiceUseCase.execute({
+      tenantId, tipoDte: 34, emisor: validIssuer, receptor: validReceiver, items
+    })).rejects.toThrow('esExento=true');
+    expect(mockFolioRepo.allocateNextFolio).not.toHaveBeenCalled();
   });
 
   it('entrega al timbrado el mismo CAF que asignó el folio', async () => {

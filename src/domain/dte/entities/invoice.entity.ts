@@ -21,6 +21,7 @@ export enum InvoiceStatus {
 
 export interface CreateInvoiceDraftProps {
   tenantId: string;
+  tipoDte?: TipoDte;
   fechaEmision: Date;
   emisor: Issuer;
   receptor: Receiver;
@@ -119,15 +120,12 @@ export class Invoice {
       );
     }
 
-    const calculatedTotals = InvoiceTotals.calculateFromItems(
-      props.items,
-      props.tasaIva ?? 19,
-      props.items[0].precioUnitario.currency
-    );
+    const tipoDte = props.tipoDte ?? TipoDte.facturaElectronica();
+    const calculatedTotals = InvoiceTotals.forInvoice(tipoDte, props.items, props.tasaIva);
 
     return new Invoice({
       tenantId: props.tenantId,
-      tipoDte: TipoDte.facturaElectronica(),
+      tipoDte,
       fechaEmision: props.fechaEmision,
       emisor: props.emisor,
       receptor: props.receptor,

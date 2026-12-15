@@ -18,9 +18,12 @@ import { resolveCaratulaResolucion } from '../../domain/sii/values/certification
 import { NoActiveCertificateError } from '../../domain/certificate/errors/certificate-domain.error.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import { SiiConnectionError } from '../../domain/sii/errors/sii-domain.error.js';
+import { TipoDte } from '../../domain/dte/values/dte-type.vo.js';
+import { cafKeyPattern, configuredCafEnvironment } from '../../domain/folio/caf-environment.js';
 
 export interface IssueInvoiceDto {
   tenantId: string;
+  tipoDte?: number;
   fechaEmision?: Date;
   emisor: Issuer;
   receptor: Receiver;
@@ -58,7 +61,8 @@ export class IssueInvoiceUseCase {
       );
     }
 
-    const env = dto.environment ?? 'CERTIFICATION';
+    const env = dto.environment ?? configuredCafEnvironment();
+    const tipoDte = TipoDte.of(dto.tipoDte ?? 33);
 
     // Validar la resolución antes de asignar folio. En certificación se usa
     // la fecha de la empresa configurada en el emisor y nroResol=0;
@@ -76,6 +80,9 @@ export class IssueInvoiceUseCase {
       );
 
       if (existing) {
+        if (existing.tipoDte.code !== tipoDte.code) {
+          throw new FiscalValidationError('La Idempotency-Key ya corresponde a otro tipo de DTE');
+        }
         // Si ya fue enviada o procesada, retornar el resultado sin consumir nuevo folio ni reenviar
         const terminalOrSubmittedStates: InvoiceStatus[] = [
           InvoiceStatus.SUBMITTED,
@@ -99,6 +106,9 @@ export class IssueInvoiceUseCase {
           existing.estado === InvoiceStatus.PERSISTED ||
           existing.estado === InvoiceStatus.UNKNOWN
         ) {
+          if (!cafKeyPattern(env).test(existing.signedDteXml ?? '')) {
+            throw new FiscalValidationError('El CAF de la factura guardada no corresponde al ambiente del reintento');
+          }
           return this.transmitInvoice(
             existing,
             dto,
@@ -114,6 +124,7 @@ export class IssueInvoiceUseCase {
     // 2. Crear borrador del DTE
     const invoice = Invoice.createDraft({
       tenantId: dto.tenantId,
+      tipoDte,
       fechaEmision: dto.fechaEmision ?? new Date(),
       emisor: dto.emisor,
       receptor: dto.receptor,
@@ -125,7 +136,9 @@ export class IssueInvoiceUseCase {
     // 3. Asignar folio atómicamente desde el CAF activo
     const allocation = await this.folioRepository.allocateNextFolio(
       dto.tenantId,
-      invoice.tipoDte
+      invoice.tipoDte,
+      env,
+      invoice.emisor.rut.toCanonical()
     );
     invoice.assignFolio(allocation.folio);
 
@@ -133,7 +146,8 @@ export class IssueInvoiceUseCase {
     await this.stampInvoiceUseCase.execute({
       tenantId: dto.tenantId,
       invoice,
-      caf: allocation.caf
+      caf: allocation.caf,
+      environment: env
     });
 
     // 5. Generar XML canónico del DTE y validar contra XSD

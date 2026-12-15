@@ -72,7 +72,7 @@ describe('MongoInvoiceRepository', () => {
     await repository.save(invoice);
 
     expect(mockModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { tenantId: 'tenant-123', idempotencyKey: 'key-abc-123' },
+      { tenantId: 'tenant-123', tipoDte: 33, idempotencyKey: 'key-abc-123' },
       { $set: expect.objectContaining({ tenantId: 'tenant-123', folio: 42 }) },
       { upsert: true, returnDocument: 'after' }
     );

@@ -88,14 +88,16 @@ export class DteXmlRenderer {
     }
 
     // 3.4 Totales
+    const exenta = invoice.tipoDte.isFacturaExenta();
+    if (exenta) invoice.totales.validateExempt(invoice.items);
     const totalesEle = encabezado.ele('Totales');
-    if (invoice.totales.getNetoClp() > 0) {
+    if (!exenta && invoice.totales.getNetoClp() > 0) {
       totalesEle.ele('MntNeto').txt(invoice.totales.getNetoClp().toString());
     }
-    if (invoice.totales.getExentoClp() > 0) {
+    if (exenta || invoice.totales.getExentoClp() > 0) {
       totalesEle.ele('MntExe').txt(invoice.totales.getExentoClp().toString());
     }
-    if (invoice.totales.getNetoClp() > 0) {
+    if (!exenta && invoice.totales.getNetoClp() > 0) {
       totalesEle.ele('TasaIVA').txt(invoice.totales.tasaIva.toString());
       totalesEle.ele('IVA').txt(invoice.totales.getIvaClp().toString());
     }
@@ -106,7 +108,8 @@ export class DteXmlRenderer {
       const detEle = docEle.ele('Detalle');
       detEle.ele('NroLinDet').txt(item.linea.toString());
 
-      if (item.esExento) {
+      // Formato DTE, detalle, nota 10: la exención global del 34 se indica por tipo.
+      if (!exenta && item.esExento) {
         detEle.ele('IndExe').txt('1');
       }
 
@@ -116,14 +119,19 @@ export class DteXmlRenderer {
         detEle.ele('DscItem').txt(item.descripcion);
       }
 
-      const qtyScaled = item.cantidad.getRawScaledAmount();
-      const qtyStr =
-        qtyScaled % 1000000n === 0n
-          ? (qtyScaled / 1000000n).toString()
-          : item.cantidad.toDecimalString(2);
-      detEle.ele('QtyItem').txt(qtyStr);
-
-      detEle.ele('PrcItem').txt(item.precioUnitario.toClpInteger().toString());
+      if (exenta) {
+        // Dec12_6Type: conservar la precisión usada al calcular MontoItem.
+        detEle.ele('QtyItem').txt(item.cantidad.toDecimalString(6).replace(/\.?0+$/, ''));
+        detEle.ele('PrcItem').txt(item.precioUnitario.toDecimalString(6).replace(/\.?0+$/, ''));
+      } else {
+        const qtyScaled = item.cantidad.getRawScaledAmount();
+        const qtyStr =
+          qtyScaled % 1000000n === 0n
+            ? (qtyScaled / 1000000n).toString()
+            : item.cantidad.toDecimalString(2);
+        detEle.ele('QtyItem').txt(qtyStr);
+        detEle.ele('PrcItem').txt(item.precioUnitario.toClpInteger().toString());
+      }
 
       if (item.descuentoPct !== undefined && item.descuentoPct > 0) {
         detEle.ele('DescuentoPct').txt(item.descuentoPct.toString());

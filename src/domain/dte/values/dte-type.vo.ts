@@ -12,7 +12,7 @@ export class TipoDte {
   private constructor(public readonly code: TipoDteEnum) {}
 
   public static of(code: number): TipoDte {
-    if (!Object.values(TipoDteEnum).includes(code as TipoDteEnum)) {
+    if (!Number.isInteger(code) || !Object.values(TipoDteEnum).includes(code as TipoDteEnum)) {
       throw new FiscalValidationError(
         `Tipo de DTE no soportado o inválido: ${code}`
       );
@@ -26,6 +26,10 @@ export class TipoDte {
 
   public isFacturaElectronica(): boolean {
     return this.code === TipoDteEnum.FACTURA_ELECTRONICA;
+  }
+
+  public isFacturaExenta(): boolean {
+    return this.code === TipoDteEnum.FACTURA_EXENTA_ELECTRONICA;
   }
 
   public requiresIva(): boolean {

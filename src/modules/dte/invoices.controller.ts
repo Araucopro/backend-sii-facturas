@@ -67,7 +67,7 @@ export class InvoicesController {
 
   @Post()
   @ApiOperation({
-    summary: 'Emitir Documento Tributario Electrónico (Factura Electrónica)',
+    summary: 'Emitir factura electrónica afecta (33) o no afecta o exenta (34)',
     description:
       'Orquesta el ciclo completo de facturación: asignación atómica de folio, cálculo de totales con múltiples ítems ' +
       'y descuentos en porcentaje, timbrado TED, armado de XML DTE con XSD oficial, firma digital en memoria, persistencia previa ' +
@@ -141,7 +141,8 @@ export class InvoicesController {
         esExento: item.esExento,
         descuentoPct: item.descuentoPct,
         descuentoMonto:
-          item.descuentoMonto !== undefined
+          // En el 34, un monto cero del formulario no debe anular un porcentaje.
+          item.descuentoMonto !== undefined && !(dto.tipoDte === 34 && item.descuentoMonto === 0)
             ? Money.fromDecimal(item.descuentoMonto, 'CLP')
             : undefined
       })
@@ -162,6 +163,7 @@ export class InvoicesController {
     // 5. Ejecutar caso de uso de emisión
     const result = await this.issueInvoiceUseCase.execute({
       tenantId,
+      tipoDte: dto.tipoDte,
       fechaEmision,
       emisor,
       receptor,
@@ -180,6 +182,7 @@ export class InvoicesController {
     }
 
     return {
+      tipoDte: result.invoice.tipoDte.code,
       folio: result.folio,
       trackId: result.trackId,
       estado: result.estado,
