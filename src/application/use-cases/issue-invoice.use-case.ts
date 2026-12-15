@@ -60,11 +60,9 @@ export class IssueInvoiceUseCase {
 
     const env = dto.environment ?? 'CERTIFICATION';
 
-    // Hito C1: la carátula del EnvioDTE usa los valores de resolución según
-    // el ambiente. En certificación el SII exige nroResol=0 y
-    // fchResol="2014-08-22" aunque el emisor tenga una resolución real
-    // configurada; en producción se usa la resolución del emisor y es
-    // obligatorio tenerla configurada.
+    // Validar la resolución antes de asignar folio. En certificación se usa
+    // la fecha de la empresa configurada en el emisor y nroResol=0;
+    // en producción se exigen la fecha y el número configurados.
     const { fchResol, nroResol } = resolveCaratulaResolucion(
       env,
       dto.emisor

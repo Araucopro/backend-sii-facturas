@@ -24,6 +24,7 @@ import type { CafDocument } from '../src/infrastructure/persistence/mongo/schema
 import type { CertificateDocument } from '../src/infrastructure/persistence/mongo/schemas/certificate.schema.js';
 import type { InvoiceDocument } from '../src/infrastructure/persistence/mongo/schemas/invoice.schema.js';
 import type { IssuerDocument } from '../src/infrastructure/persistence/mongo/schemas/issuer.schema.js';
+import { SiiConnectionError } from '../src/domain/sii/errors/sii-domain.error.js';
 
 const CAF_RUT = '76123456-0';
 const CERT_PASSWORD = 'cert-password-e2e';
@@ -190,6 +191,7 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
         ciudad: 'Santiago',
         correo: `facturacion-${tenantId}@example.cl`,
         telefono: '+56911223344',
+        fchResol: '2025-04-10',
         ...extra
       });
 
@@ -232,13 +234,17 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
 
   // Emisión con validación XSD oficial activada (DTE + EnvioDTE). El gateway
   // SII sigue mockeado: no hay envío real al SII.
-  const issueInvoiceValidated = (tenantId: string, idempotencyKey: string) =>
+  const issueInvoiceValidated = (
+    tenantId: string,
+    idempotencyKey: string,
+    expectedStatus = 201
+  ) =>
     request(server())
       .post('/invoices')
       .set('x-tenant-id', tenantId)
       .set('idempotency-key', idempotencyKey)
       .send({ ...invoiceBody, validateXsd: true })
-      .expect(201);
+      .expect(expectedStatus);
 
   const getInvoiceEnvio = (tenantId: string, folio: number) =>
     request(server())
@@ -372,7 +378,7 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     expect(response.body.message).toContain('No existe un CAF activo');
   });
 
-  it('Fase 0 / hito C1: en CERTIFICATION emite sin resolución configurada y la carátula usa nroResol=0 y fchResol=2014-08-22', async () => {
+  it('en CERTIFICATION emite con la fecha de resolución de la empresa y nroResol=0', async () => {
     const tenantId = nextTenantId('caratula-cert');
     await setupIssuerAndCertificate(tenantId);
     await importCaf(tenantId, createCafXml(1, 10)).expect(201);
@@ -383,10 +389,10 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     expect(emission.body.trackId).toBe('TRACK-E2E');
     expect(emission.body.estado).toBe('SUBMITTED');
 
-    // El sobre EnvioDTE firmado lleva la carátula oficial de certificación
+    // El sobre conserva la fecha de la empresa configurada para certificación.
     const envio = await getInvoiceEnvio(tenantId, 1);
     expect(envio.text).toContain('<NroResol>0</NroResol>');
-    expect(envio.text).toContain('<FchResol>2014-08-22</FchResol>');
+    expect(envio.text).toContain('<FchResol>2025-04-10</FchResol>');
 
     // El DTE firmado y el PDF con timbre quedan disponibles para el cliente
     const xml = await getInvoiceXml(tenantId, 1);
@@ -399,7 +405,46 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     expect(pdf.body.length).toBeGreaterThan(0);
   });
 
-  it('Fase 0 / hito C1: en CERTIFICATION la carátula ignora la resolución real configurada por el emisor', async () => {
+  it('reintenta una factura histórica sin resolución en su emisor conservando el folio y la clave de idempotencia', async () => {
+    const tenantId = nextTenantId('resolucion-reintento');
+    const idempotencyKey = 'e2e-resolucion-reintento';
+    await configureIssuer(tenantId, { nroResol: 0 }).expect(200);
+    await uploadCertificate(tenantId).expect(201);
+    await importCaf(tenantId, createCafXml(1, 10)).expect(201);
+
+    const gateway = app.get<SiiGateway>(SII_GATEWAY_TOKEN);
+    vi.mocked(gateway.sendDte).mockRejectedValueOnce(
+      new SiiConnectionError('Timeout simulado para comprobar el reintento')
+    );
+    await issueInvoice(tenantId, idempotencyKey, 504);
+
+    const stored = await invoiceModel
+      .findOne({ tenantId, idempotencyKey })
+      .lean()
+      .exec();
+    expect(stored?.estado).toBe('UNKNOWN');
+    expect(stored?.emisor.fchResol).toBe('2025-04-10');
+    expect(stored?.emisor.nroResol).toBe(0);
+
+    // Reproducir una factura guardada por la versión que omitía la resolución.
+    await invoiceModel.updateOne(
+      { tenantId, idempotencyKey },
+      { $unset: { 'emisor.fchResol': '', 'emisor.nroResol': '' } }
+    );
+
+    const retry = await issueInvoiceValidated(tenantId, idempotencyKey, 200);
+    expect(retry.body.folio).toBe(1);
+    expect(retry.body.isDuplicate).toBe(true);
+    expect(retry.body.estado).toBe('SUBMITTED');
+    expect(await invoiceModel.countDocuments({ tenantId })).toBe(1);
+    const folios = await getFolioStatus(tenantId).expect(200);
+    expect(folios.body.ultimoAsignado).toBe(1);
+    const envio = await getInvoiceEnvio(tenantId, 1);
+    expect(envio.text).toContain('<FchResol>2025-04-10</FchResol>');
+    expect(envio.text).toContain('<NroResol>0</NroResol>');
+  });
+
+  it('en CERTIFICATION conserva la fecha configurada y reemplaza el número de resolución por 0', async () => {
     const tenantId = nextTenantId('caratula-real');
     await configureIssuer(tenantId, {
       fchResol: '2026-09-01',
@@ -414,8 +459,8 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
 
     const envio = await getInvoiceEnvio(tenantId, 1);
     expect(envio.text).toContain('<NroResol>0</NroResol>');
-    expect(envio.text).toContain('<FchResol>2014-08-22</FchResol>');
+    expect(envio.text).toContain('<FchResol>2026-09-01</FchResol>');
     expect(envio.text).not.toContain('<NroResol>80</NroResol>');
-    expect(envio.text).not.toContain('<FchResol>2026-09-01</FchResol>');
+    expect(envio.text).not.toContain('<FchResol>2014-08-22</FchResol>');
   });
 });

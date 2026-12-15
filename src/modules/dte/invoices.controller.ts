@@ -24,6 +24,7 @@ import {
 } from '@nestjs/swagger';
 import { IssueInvoiceUseCase } from '../../application/use-cases/issue-invoice.use-case.js';
 import { QueryEnvioStatusUseCase } from '../../application/use-cases/query-envio-status.use-case.js';
+import { QueryDteStatusUseCase } from '../../application/use-cases/query-dte-status.use-case.js';
 import { GenerateDtePdfUseCase } from '../../application/use-cases/generate-dte-pdf.use-case.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import {
@@ -39,7 +40,7 @@ import { InvoiceItem } from '../../domain/dte/entities/invoice-item.entity.js';
 import { TipoDte } from '../../domain/dte/values/dte-type.vo.js';
 import { Rut } from '../../domain/shared/rut.vo.js';
 import { Money } from '../../domain/shared/money.vo.js';
-import type { SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
+import type { SiiDteStatusResult, SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
 import { TenantId } from '../../infrastructure/http/decorators/tenant-id.decorator.js';
 import { IdempotencyKey } from '../../infrastructure/http/decorators/idempotency-key.decorator.js';
 import { IssueInvoiceDto } from './dto/issue-invoice.dto.js';
@@ -60,7 +61,8 @@ export class InvoicesController {
     @Inject(ISSUER_REPOSITORY_TOKEN)
     private readonly issuerRepository: IssuerRepository,
     @Inject(INVOICE_REPOSITORY_TOKEN)
-    private readonly invoiceRepository: InvoiceRepository
+    private readonly invoiceRepository: InvoiceRepository,
+    private readonly queryDteStatusUseCase: QueryDteStatusUseCase
   ) {}
 
   @Post()
@@ -150,10 +152,17 @@ export class InvoicesController {
       dto.environment ??
       ((process.env.SII_ENVIRONMENT as SiiEnvironment) || 'CERTIFICATION');
 
+    // Una fecha contable sin hora debe conservar su día al formatearla en Santiago.
+    const dateInput = dto.fechaEmision;
+    const isDateOnly = dateInput && /^\d{4}-\d{2}-\d{2}$/.test(dateInput);
+    const fechaEmision = dateInput
+      ? new Date(isDateOnly ? `${dateInput}T12:00:00Z` : dateInput)
+      : undefined;
+
     // 5. Ejecutar caso de uso de emisión
     const result = await this.issueInvoiceUseCase.execute({
       tenantId,
-      fechaEmision: dto.fechaEmision ? new Date(dto.fechaEmision) : undefined,
+      fechaEmision,
       emisor,
       receptor,
       items,
@@ -338,6 +347,48 @@ export class InvoicesController {
     };
   }
 
+  @Get(':folio/status/advanced')
+  @ApiOperation({ summary: 'Consultar el DTE individual en certificación vía QueryEstDteAv' })
+  @ApiParam({ name: 'folio', type: Number, example: 91 })
+  @ApiQuery({ name: 'tipoDte', type: Number, required: false, example: 33 })
+  @ApiHeader({ name: 'x-tenant-id', required: true })
+  @ApiResponse({
+    status: 200,
+    description: 'XML interno del SII y campos del diagnóstico individual.',
+    schema: {
+      type: 'object',
+      properties: {
+        RESP_HDR: { type: 'string', nullable: true },
+        RESP_BODY: { type: 'string', nullable: true },
+        ESTADO: { type: 'string', nullable: true, description: 'Estado del cuerpo, si está presente.' },
+        GLOSA: { type: 'string', nullable: true },
+        RECIBIDO: { type: 'string', nullable: true },
+        rawResponse: { type: 'string', description: 'XML interno completo, decodificado del SOAP.' }
+      }
+    }
+  })
+  @ApiResponse({ status: 404, description: 'Documento no encontrado para el tenant.' })
+  public async getAdvancedInvoiceStatus(
+    @TenantId() tenantId: string,
+    @Param('folio', ParseIntPipe) folio: number,
+    @Query('tipoDte', new ParseIntPipe({ optional: true })) tipoDte: number = 33
+  ): Promise<SiiDteStatusResult> {
+    const invoice = await this.invoiceRepository.findByFolio(tenantId, TipoDte.of(tipoDte), folio);
+    if (!invoice) {
+      throw new NotFoundException(
+        `No se encontró la factura con folio ${folio} y tipo DTE ${tipoDte} para el tenant '${tenantId}'`
+      );
+    }
+
+    return this.queryDteStatusUseCase.execute({
+      tenantId,
+      tipoDte,
+      folio,
+      signedDteXml: invoice.signedDteXml,
+      envioDteXml: invoice.envioDteXml
+    });
+  }
+
   @Get(':folio/xml')
   @ApiOperation({
     summary: 'Descargar XML oficial firmado del DTE',
@@ -409,7 +460,7 @@ export class InvoicesController {
       'Content-Disposition',
       `attachment; filename="dte-${tipoDteCode}-${folio}.xml"`
     );
-    res.status(HttpStatus.OK).send(xmlContent);
+    res.status(HttpStatus.OK).send(Buffer.from(xmlContent, 'latin1'));
   }
 
   @Get(':folio/envio')
@@ -484,7 +535,7 @@ export class InvoicesController {
       'Content-Disposition',
       `attachment; filename="envio-${tipoDteCode}-${folio}.xml"`
     );
-    res.status(HttpStatus.OK).send(xmlContent);
+    res.status(HttpStatus.OK).send(Buffer.from(xmlContent, 'latin1'));
   }
 
   @Get(':folio/pdf')

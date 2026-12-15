@@ -8,24 +8,17 @@ export interface CaratulaResolucion {
 }
 
 /**
- * Valores de carátula que el SII exige en el ambiente de certificación.
- *
- * En certificación el emisor aún no tiene resolución propia: el SII rechaza
- * el sobre EnvioDTE si la carátula trae el número/fecha de una resolución
- * real. Los valores oficiales del set de pruebas son nroResol = 0 y
- * fchResol = "2014-08-22".
+ * El número de resolución es fijo en certificación; la fecha corresponde
+ * a la empresa registrada en ese ambiente y debe configurarse en el emisor.
  */
-export const CERTIFICATION_FCH_RESOL = '2014-08-22';
 export const CERTIFICATION_NRO_RESOL = 0;
 
 /**
  * Resuelve los valores de resolución (fchResol / nroResol) que debe llevar
  * la carátula del EnvioDTE según el ambiente SII.
  *
- * - CERTIFICATION: siempre usa los valores oficiales de certificación,
- *   aunque el emisor tenga configurada una resolución real. Esto evita el
- *   rechazo de carátula (hito C1) por configurar la resolución real antes
- *   de estar certificado.
+ * - CERTIFICATION: usa la fecha configurada para la empresa y número 0.
+ *   Si falta la fecha, falla antes de consumir folio.
  * - PRODUCTION: usa la resolución configurada del emisor; si no está
  *   configurada, falla antes de consumir folio.
  */
@@ -34,8 +27,14 @@ export function resolveCaratulaResolucion(
   emisor: Issuer
 ): CaratulaResolucion {
   if (environment === 'CERTIFICATION') {
+    if (emisor.fchResol === undefined) {
+      throw new FiscalValidationError(
+        'En certificación el emisor debe tener configurada fchResol con la fecha de resolución registrada para la empresa en ese ambiente antes de emitir. Configúrela vía PUT /tenants/issuer.'
+      );
+    }
+
     return {
-      fchResol: CERTIFICATION_FCH_RESOL,
+      fchResol: emisor.fchResol,
       nroResol: CERTIFICATION_NRO_RESOL
     };
   }

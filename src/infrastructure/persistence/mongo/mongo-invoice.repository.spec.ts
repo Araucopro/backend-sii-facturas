@@ -21,7 +21,9 @@ describe('MongoInvoiceRepository', () => {
     giro: 'Servicios',
     actividadEconomica: 620100,
     direccion: 'Calle 1',
-    comuna: 'Santiago'
+    comuna: 'Santiago',
+    fchResol: '2025-04-10',
+    nroResol: 0
   });
 
   const validReceiver = Receiver.create({
@@ -74,6 +76,23 @@ describe('MongoInvoiceRepository', () => {
       { $set: expect.objectContaining({ tenantId: 'tenant-123', folio: 42 }) },
       { upsert: true, returnDocument: 'after' }
     );
+  });
+
+  it('conserva la fecha de resolución y el número 0 al guardar y recuperar por idempotencia', async () => {
+    await repository.save(createInvoice());
+    const stored = mockModel.findOneAndUpdate.mock.calls[0][1].$set;
+    mockModel.findOne.mockReturnValue({
+      exec: vi.fn().mockResolvedValue(stored)
+    });
+
+    const result = await repository.findByIdempotencyKey(
+      'tenant-123',
+      'key-abc-123'
+    );
+
+    expect(result).not.toBeNull();
+    expect(result!.emisor.fchResol).toBe('2025-04-10');
+    expect(result!.emisor.nroResol).toBe(0);
   });
 
   it('save() actualiza mediante findOneAndUpdate cuando no hay idempotencyKey pero sí folio', async () => {
@@ -165,6 +184,8 @@ describe('MongoInvoiceRepository', () => {
     expect(result!.folio).toBe(42);
     expect(result!.estado).toBe(InvoiceStatus.SUBMITTED);
     expect(result!.trackId).toBe('123456789');
+    expect(result!.emisor.fchResol).toBeUndefined();
+    expect(result!.emisor.nroResol).toBeUndefined();
     expect(result!.envioDteXml).toBe('<EnvioDTE><SetDTE></SetDTE></EnvioDTE>');
     expect(result!.totales.getNetoClp()).toBe(10000);
     expect(result!.totales.getIvaClp()).toBe(1900);

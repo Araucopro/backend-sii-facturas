@@ -10,7 +10,7 @@ import { NoActiveCertificateError } from '../../domain/certificate/errors/certif
 import { TenantMismatchError } from '../../domain/folio/errors/folio-domain.error.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 import { SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
-import { resolveCaratulaResolucion } from '../../domain/sii/values/certification-caratula.js';
+import { CERTIFICATION_NRO_RESOL } from '../../domain/sii/values/certification-caratula.js';
 
 export interface CreateEnvioDteDto {
   tenantId: string;
@@ -71,15 +71,14 @@ export class CreateEnvioDteUseCase {
 
     const signedDteXmls = dto.invoices.map((inv) => inv.signedDteXml!);
 
-    // Hito C1: si se conoce el ambiente, la carátula usa los valores de
-    // resolución que corresponden a ese ambiente. En certificación el SII
-    // exige nroResol=0 y fchResol="2014-08-22" aunque el emisor tenga una
-    // resolución real configurada; sin ambiente, se respetan los valores
-    // recibidos (compatibilidad con llamadores existentes).
-    const { fchResol, nroResol } =
-      dto.environment !== undefined
-        ? resolveCaratulaResolucion(dto.environment, dto.invoices[0].emisor)
-        : { fchResol: dto.fchResol, nroResol: dto.nroResol };
+    // La emisión ya validó la resolución antes de asignar folio. Usar sus
+    // valores explícitos también al reintentar facturas históricas cuya
+    // copia del emisor no conservaba la fecha ni el número de resolución.
+    const fchResol = dto.fchResol;
+    const nroResol =
+      dto.environment === 'CERTIFICATION'
+        ? CERTIFICATION_NRO_RESOL
+        : dto.nroResol;
 
     const envioDteXml = EnvioDteBuilder.buildAndSign(
       signedDteXmls,

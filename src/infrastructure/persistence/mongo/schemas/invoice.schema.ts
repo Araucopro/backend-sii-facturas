@@ -23,6 +23,8 @@ export interface InvoiceIssuerSubdocument {
   ciudad?: string;
   correo?: string;
   telefono?: string;
+  fchResol?: string;
+  nroResol?: number;
 }
 
 export interface InvoiceReceiverSubdocument {
@@ -82,7 +84,9 @@ export const InvoiceSchema = new Schema<InvoiceDocument>(
       comuna: { type: String, required: true },
       ciudad: { type: String, required: false },
       correo: { type: String, required: false },
-      telefono: { type: String, required: false }
+      telefono: { type: String, required: false },
+      fchResol: { type: String, required: false },
+      nroResol: { type: Number, required: false }
     },
     receptor: {
       rut: { type: String, required: true },
