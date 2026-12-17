@@ -180,6 +180,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     try {
       response = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           Cookie: `TOKEN=${params.token}`,
           'User-Agent':
@@ -201,7 +202,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     const status = statusMatch ? statusMatch[1] : undefined;
     const trackId = trackIdMatch ? trackIdMatch[1] : undefined;
 
-    if (status === '0' && trackId) {
+    if (response.ok && status === '0' && trackId && !/^0+$/.test(trackId)) {
       return {
         trackId,
         status,
@@ -285,12 +286,12 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
   }
 
   public async queryDteStatus(
-    params: SiiDteStatusData & { token: string }
+    params: SiiDteStatusData & { token: string; env?: SiiEnvironment }
   ): Promise<SiiDteStatusResult> {
     const soap = 'http://schemas.xmlsoap.org/soap/envelope/';
     const xsi = 'http://www.w3.org/2001/XMLSchema-instance';
     const namespace = 'http://DefaultNamespace';
-    const url = `${this.getBaseUrl('CERTIFICATION')}/DTEWS/services/QueryEstDteAv`;
+    const url = `${this.getBaseUrl(params.env ?? 'CERTIFICATION')}/DTEWS/services/QueryEstDteAv`;
     const envelope = create({ version: '1.0', encoding: 'UTF-8' })
       .ele(soap, 'soapenv:Envelope')
       .att('xmlns:xsi', xsi)
@@ -344,6 +345,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
         ESTADO: textOf('ESTADO'),
         GLOSA: textOf('GLOSA'),
         RECIBIDO: textOf('RECIBIDO'),
+        TRACKID: textOf('TRACKID'),
         rawResponse
       };
     } catch (error) {
@@ -361,6 +363,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     try {
       response = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'Content-Type': 'text/xml; charset=UTF-8',
           SOAPAction: action

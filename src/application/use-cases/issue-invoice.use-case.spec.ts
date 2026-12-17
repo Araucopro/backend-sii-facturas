@@ -17,7 +17,8 @@ import { Caf } from '../../domain/folio/entities/caf.entity.js';
 import { FolioRepository } from '../../domain/folio/ports/folio.repository.js';
 import { CertificateRepository } from '../../domain/certificate/ports/certificate.repository.js';
 import {
-  InvoiceRepository,
+  TransmissionRepository,
+  TransmissionStep,
   FindInvoicesFilters,
   PaginatedResult
 } from '../../domain/dte/ports/invoice.repository.js';
@@ -33,7 +34,12 @@ import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.err
 import { createEphemeralCertificate } from '../../infrastructure/crypto/test-cert-helper.js';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 
-class InMemoryInvoiceRepository implements InvoiceRepository {
+class InMemoryInvoiceRepository implements TransmissionRepository {
+  public stages: string[] = [];
+  public async transition(invoice: Invoice, _: string, step: TransmissionStep) {
+    this.stages.push(step.stage);
+    await this.save(invoice);
+  }
   public invoicesByFolio = new Map<string, Invoice>();
   public invoicesByIdemp = new Map<string, Invoice>();
   public saveCalls: { invoice: Invoice; estado: InvoiceStatus }[] = [];
@@ -182,14 +188,15 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     } as any;
 
     mockCreateEnvioUseCase = {
-      execute: vi.fn().mockResolvedValue({
-        envioDteXml: '<EnvioDTE version="1.0"><SetDTE></SetDTE></EnvioDTE>',
+      execute: vi.fn().mockImplementation(async ({ invoices }) => ({
+        envioDteXml: `<EnvioDTE version="1.0"><SetDTE>${invoices[0].signedDteXml}</SetDTE></EnvioDTE>`,
         totalDtes: 1
-      })
+      }))
     } as any;
 
     mockSubmitEnvioUseCase = {
-      execute: vi.fn().mockImplementation(async ({ invoices }) => {
+      execute: vi.fn().mockImplementation(async ({ invoices, beforeSend }) => {
+        await beforeSend();
         for (const inv of invoices) {
           inv.markSubmitted('TRACK-SII-998877');
         }
@@ -441,6 +448,7 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     // Debe haber al menos 2 guardados en el repositorio:
     // Primero en estado PERSISTED (antes de transmitir) y luego en SUBMITTED (después de transmitir)
     expect(inMemoryInvoiceRepo.saveCalls.length).toBeGreaterThanOrEqual(2);
+    expect(inMemoryInvoiceRepo.stages).toEqual(['PREPARING', 'READY', 'SENDING', 'SUBMITTED']);
     const firstSave = inMemoryInvoiceRepo.saveCalls[0];
     const lastSave =
       inMemoryInvoiceRepo.saveCalls[inMemoryInvoiceRepo.saveCalls.length - 1];
@@ -479,7 +487,8 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
   });
 
   it('Regla de incertidumbre: error de conexión transiciona a UNKNOWN y persiste sin rechazar', async () => {
-    mockSubmitEnvioUseCase.execute = vi.fn().mockImplementation(async () => {
+    mockSubmitEnvioUseCase.execute = vi.fn().mockImplementation(async ({ beforeSend }) => {
+      await beforeSend();
       // Simula el comportamiento de submitEnvioDteUseCase ante fallo de red
       throw new SiiConnectionError(
         'Timeout conectando al servidor Maullin del SII'
@@ -509,23 +518,12 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     expect(persisted!.folio).toBe(101);
   });
 
-  it('Reintento de factura en UNKNOWN reutiliza el folio asignado y no consume uno nuevo', async () => {
+  it('Repetir una clave en UNKNOWN no reenvía ni consume folios', async () => {
     // 1. Simular primer intento fallido por conexión
-    mockSubmitEnvioUseCase.execute = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new SiiConnectionError('Fallo temporal de conexión')
-      )
-      .mockImplementationOnce(async ({ invoices }) => {
-        for (const inv of invoices) {
-          inv.markSubmitted('TRACK-RETRY-SUCCESS');
-        }
-        return {
-          trackId: 'TRACK-RETRY-SUCCESS',
-          environment: 'CERTIFICATION',
-          invoices
-        };
-      });
+    mockSubmitEnvioUseCase.execute = vi.fn(async ({ beforeSend }) => {
+      await beforeSend();
+      throw new SiiConnectionError('Fallo temporal de conexión');
+    });
 
     const dto: IssueInvoiceDto = {
       tenantId,
@@ -544,8 +542,10 @@ describe('M6 End-to-End: IssueInvoiceUseCase', () => {
     // 2. Reintento con la misma idempotencyKey una vez restaurada la red
     const retryResult = await issueInvoiceUseCase.execute(dto);
     expect(retryResult.folio).toBe(101); // Mismo folio!
-    expect(retryResult.trackId).toBe('TRACK-RETRY-SUCCESS');
-    expect(retryResult.estado).toBe(InvoiceStatus.SUBMITTED);
+    expect(retryResult.trackId).toBe('');
+    expect(retryResult.isDuplicate).toBe(true);
+    expect(mockSubmitEnvioUseCase.execute).toHaveBeenCalledTimes(1);
+    expect(retryResult.estado).toBe(InvoiceStatus.UNKNOWN);
     expect(mockFolioRepo.allocateNextFolio).toHaveBeenCalledTimes(1); // No consumió otro folio
   });
 

@@ -8,7 +8,7 @@ import {
   SaveCafResult
 } from '../../../domain/folio/ports/folio.repository.js';
 import { Caf } from '../../../domain/folio/entities/caf.entity.js';
-import { cafKeyPattern, configuredCafEnvironment } from '../../../domain/folio/caf-environment.js';
+import { cafDocumentPattern, cafKeyPattern, configuredCafEnvironment } from '../../../domain/folio/caf-environment.js';
 import type { SiiEnvironment } from '../../../domain/sii/values/sii-domain.types.js';
 import { TipoDte } from '../../../domain/dte/values/dte-type.vo.js';
 import { Rut } from '../../../domain/shared/rut.vo.js';
@@ -135,6 +135,7 @@ export class MongoFolioRepository implements FolioRepository {
       tenantId,
       tipoDte: tipoDte.code,
       cafXml: cafKeyPattern(environment),
+      ...(tipoDte.isNote() ? { $and: [{ cafXml: cafDocumentPattern(tipoDte.code) }] } : {}),
       ...(rutEmisor ? { rutEmisor } : {})
     };
     // Asignación atómica mediante findOneAndUpdate con $expr y $inc

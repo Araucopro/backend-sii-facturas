@@ -305,10 +305,17 @@ describe('SiiHttpGateway', () => {
     expect(result.glosa).toBe('Envio Procesado');
   });
 
-  it('debe conservar los bloques de QueryEstDteAv y mostrar el estado del DTE', async () => {
+  it.each([
+    { env: 'CERTIFICATION', host: 'maullin', tipoDte: '33' },
+    { env: 'CERTIFICATION', host: 'maullin', tipoDte: '61' },
+    { env: 'PRODUCTION', host: 'palena', tipoDte: '61' }
+  ] as const)('conserva los bloques de QueryEstDteAv para $tipoDte en $env', async ({ env, host, tipoDte }) => {
     const header = '<SII:RESP_HDR><SII:ESTADO>0</SII:ESTADO></SII:RESP_HDR>';
-    const body = '<SII:RESP_BODY><RECIBIDO>NO</RECIBIDO><ESTADO>FAU</ESTADO>' +
-      '<GLOSA>Documento No Recibido por el SII</GLOSA><NUMATENCION>641562</NUMATENCION></SII:RESP_BODY>';
+    const body = tipoDte === '61'
+      ? '<SII:RESP_BODY><RECIBIDO>SI</RECIBIDO><ESTADO>DOK</ESTADO><TRACKID>00000123</TRACKID>' +
+        '<GLOSA>Datos coinciden</GLOSA><NUMATENCION>641562</NUMATENCION></SII:RESP_BODY>'
+      : '<SII:RESP_BODY><RECIBIDO>NO</RECIBIDO><ESTADO>FAU</ESTADO>' +
+        '<GLOSA>Documento No Recibido por el SII</GLOSA><NUMATENCION>641562</NUMATENCION></SII:RESP_BODY>';
     const innerXml = `<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${header}${body}</SII:RESPUESTA>`;
     const escaped = innerXml.replace(/</g, '&lt;').replace(/>/g, '&gt;');
     globalThis.fetch = vi.fn().mockResolvedValue(new Response(
@@ -318,11 +325,12 @@ describe('SiiHttpGateway', () => {
     ));
 
     const result = await new SiiHttpGateway().queryDteStatus({
+      env,
       rutEmpresa: '76123456',
       dvEmpresa: '0',
       rutReceptor: '12345678',
       dvReceptor: '5',
-      tipoDte: '33',
+      tipoDte,
       folioDte: '91',
       fechaEmisionDte: '09-12-2026',
       montoDte: '11900',
@@ -330,12 +338,17 @@ describe('SiiHttpGateway', () => {
       token: 'TOKEN'
     });
 
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `https://${host}.sii.cl/DTEWS/services/QueryEstDteAv`,
+      expect.objectContaining({ body: expect.stringContaining(`>${tipoDte}</TipoDte>`) })
+    );
     expect(result).toMatchObject({
       RESP_HDR: expect.stringContaining('<SII:ESTADO>0</SII:ESTADO>'),
       RESP_BODY: expect.stringContaining('<NUMATENCION>641562</NUMATENCION>'),
-      ESTADO: 'FAU',
-      GLOSA: 'Documento No Recibido por el SII',
-      RECIBIDO: 'NO',
+      ESTADO: tipoDte === '61' ? 'DOK' : 'FAU',
+      GLOSA: tipoDte === '61' ? 'Datos coinciden' : 'Documento No Recibido por el SII',
+      RECIBIDO: tipoDte === '61' ? 'SI' : 'NO',
+      TRACKID: tipoDte === '61' ? '00000123' : null,
       rawResponse: innerXml
     });
   });

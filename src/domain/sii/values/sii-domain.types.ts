@@ -56,5 +56,6 @@ export interface SiiDteStatusResult {
   ESTADO: string | null;
   GLOSA: string | null;
   RECIBIDO: string | null;
+  TRACKID: string | null;
   rawResponse: string;
 }

@@ -24,6 +24,15 @@ export class TipoDte {
     return new TipoDte(TipoDteEnum.FACTURA_ELECTRONICA);
   }
 
+  public isNote(): boolean {
+    return this.code === TipoDteEnum.NOTA_CREDITO_ELECTRONICA ||
+      this.code === TipoDteEnum.NOTA_DEBITO_ELECTRONICA;
+  }
+
+  public canCancel(source?: number): boolean {
+    return this.code === 56 ? source === 61 : this.code === 61 && (source === 33 || source === 34);
+  }
+
   public isFacturaElectronica(): boolean {
     return this.code === TipoDteEnum.FACTURA_ELECTRONICA;
   }
