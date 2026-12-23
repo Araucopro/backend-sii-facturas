@@ -40,6 +40,9 @@ export class CreateEnvioDteUseCase {
 
     // Validar que todas las facturas pertenezcan al tenant y estén firmadas
     for (const invoice of dto.invoices) {
+      if (invoice.tipoDte.code !== dto.invoices[0].tipoDte.code) {
+        throw new FiscalValidationError('El sobre de facturas requiere un único tipo de DTE');
+      }
       if (invoice.tenantId !== dto.tenantId) {
         throw new TenantMismatchError(dto.tenantId, invoice.tenantId);
       }

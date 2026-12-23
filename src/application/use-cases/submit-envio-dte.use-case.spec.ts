@@ -64,6 +64,7 @@ describe('SubmitEnvioDteUseCase', () => {
     inv.sign(
       '<DTE version="1.0"><Documento ID="F55T33"></Documento><Signature></Signature></DTE>'
     );
+    inv.markPersisted();
     return inv;
   };
 
@@ -102,6 +103,7 @@ describe('SubmitEnvioDteUseCase', () => {
       tenantId: 'tenant-submit',
       invoices: [invoice],
       envioDteXml: validEnvioDteXml,
+      beforeSend: vi.fn(),
       rutSender: Rut.of('15123456-9'),
       environment: 'CERTIFICATION'
     });
@@ -139,6 +141,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [invoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -157,6 +160,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [invoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -176,6 +180,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [invoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -193,6 +198,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [invoice],
         envioDteXml: '<EnvioDTE><SetDTE></SetDTE></EnvioDTE>',
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -210,12 +216,13 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'otro-tenant',
         invoices: [invoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(TenantMismatchError);
   });
 
-  it('debe rechazar facturas que no estén en estado SIGNED o PERSISTED', async () => {
+  it('debe rechazar facturas que no estén en estado PERSISTED', async () => {
     const useCase = new SubmitEnvioDteUseCase(mockAuthUseCase, mockSiiGateway);
     const draftInvoice = Invoice.createDraft({
       tenantId: 'tenant-submit',
@@ -250,6 +257,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [draftInvoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(FiscalValidationError);
@@ -268,6 +276,7 @@ describe('SubmitEnvioDteUseCase', () => {
         tenantId: 'tenant-submit',
         invoices: [invoice],
         envioDteXml: validEnvioDteXml,
+        beforeSend: vi.fn(),
         rutSender: Rut.of('15123456-9')
       })
     ).rejects.toThrow(SiiConnectionError);

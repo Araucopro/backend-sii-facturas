@@ -17,11 +17,13 @@ export interface SubmitEnvioDteDto {
   invoices: Invoice[];
   envioDteXml: string;
   rutSender: Rut;
+  beforeSend: () => Promise<void>;
   environment?: SiiEnvironment;
 }
 
 export interface SubmitEnvioDteResult {
   trackId: string;
+  rawResponse?: string;
   environment: SiiEnvironment;
   invoices: Invoice[];
 }
@@ -49,13 +51,9 @@ export class SubmitEnvioDteUseCase {
       if (inv.tenantId !== dto.tenantId) {
         throw new TenantMismatchError(dto.tenantId, inv.tenantId);
       }
-      if (
-        inv.estado !== InvoiceStatus.SIGNED &&
-        inv.estado !== InvoiceStatus.PERSISTED &&
-        inv.estado !== InvoiceStatus.UNKNOWN
-      ) {
+      if (inv.estado !== InvoiceStatus.PERSISTED || inv.trackId != null) {
         throw new FiscalValidationError(
-          `La factura Folio ${inv.folio} está en estado ${inv.estado}. Debe estar en SIGNED, PERSISTED o UNKNOWN para envío.`
+          `La factura Folio ${inv.folio} está en estado ${inv.estado}. Debe estar en PERSISTED sin Track ID.`
         );
       }
     }
@@ -90,6 +88,7 @@ export class SubmitEnvioDteUseCase {
     });
 
     // 2. Transmitir el EnvioDTE
+    await dto.beforeSend();
     try {
       const sendResult = await this.siiGateway.sendDte({
         env,
@@ -107,6 +106,7 @@ export class SubmitEnvioDteUseCase {
 
       return {
         trackId: sendResult.trackId,
+        rawResponse: sendResult.rawResponse,
         environment: env,
         invoices: dto.invoices
       };

@@ -16,7 +16,7 @@ export interface SiiGateway {
 }
 
 export interface SiiDteStatusGateway {
-  queryDteStatus(params: SiiDteStatusData & { token: string }): Promise<SiiDteStatusResult>;
+  queryDteStatus(params: SiiDteStatusData & { token: string; env?: SiiEnvironment }): Promise<SiiDteStatusResult>;
 }
 
 export const SII_GATEWAY_TOKEN = 'SII_GATEWAY';

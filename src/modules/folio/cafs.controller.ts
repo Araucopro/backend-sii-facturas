@@ -131,7 +131,7 @@ export class CafsController {
     type: Number,
     required: true,
     description:
-      'Código numérico del DTE (ej: 33 = Factura, 34 = Exenta, 61 = Nota de Crédito)',
+      'Tipo de DTE (33 factura, 34 exenta, 56 nota de débito, 61 nota de crédito)',
     example: 33
   })
   @ApiResponse({

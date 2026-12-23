@@ -38,6 +38,7 @@ import {
 import { Receiver } from '../../domain/dte/entities/receiver.entity.js';
 import { InvoiceItem } from '../../domain/dte/entities/invoice-item.entity.js';
 import { TipoDte } from '../../domain/dte/values/dte-type.vo.js';
+import { configuredCafEnvironment } from '../../domain/folio/caf-environment.js';
 import { Rut } from '../../domain/shared/rut.vo.js';
 import { Money } from '../../domain/shared/money.vo.js';
 import type { SiiDteStatusResult, SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
@@ -67,7 +68,7 @@ export class InvoicesController {
 
   @Post()
   @ApiOperation({
-    summary: 'Emitir Documento Tributario Electrónico (Factura Electrónica)',
+    summary: 'Emitir factura electrónica afecta (33) o no afecta o exenta (34)',
     description:
       'Orquesta el ciclo completo de facturación: asignación atómica de folio, cálculo de totales con múltiples ítems ' +
       'y descuentos en porcentaje, timbrado TED, armado de XML DTE con XSD oficial, firma digital en memoria, persistencia previa ' +
@@ -141,7 +142,8 @@ export class InvoicesController {
         esExento: item.esExento,
         descuentoPct: item.descuentoPct,
         descuentoMonto:
-          item.descuentoMonto !== undefined
+          // En el 34, un monto cero del formulario no debe anular un porcentaje.
+          item.descuentoMonto !== undefined && !(dto.tipoDte === 34 && item.descuentoMonto === 0)
             ? Money.fromDecimal(item.descuentoMonto, 'CLP')
             : undefined
       })
@@ -162,6 +164,7 @@ export class InvoicesController {
     // 5. Ejecutar caso de uso de emisión
     const result = await this.issueInvoiceUseCase.execute({
       tenantId,
+      tipoDte: dto.tipoDte,
       fechaEmision,
       emisor,
       receptor,
@@ -180,6 +183,7 @@ export class InvoicesController {
     }
 
     return {
+      tipoDte: result.invoice.tipoDte.code,
       folio: result.folio,
       trackId: result.trackId,
       estado: result.estado,
@@ -303,6 +307,10 @@ export class InvoicesController {
       );
     }
 
+    const env = configuredCafEnvironment();
+    if (invoice.environment && invoice.environment !== env) {
+      throw new FiscalValidationError('El documento pertenece a otro ambiente SII');
+    }
     let siiStatus: string | undefined;
     let glosa: string | undefined;
     let rawResponse: string | undefined;
@@ -311,9 +319,6 @@ export class InvoicesController {
     // Si la factura tiene trackId, consultar en línea al SII para sincronizar estado
     if (invoice.trackId) {
       try {
-        const env: SiiEnvironment =
-          (process.env.SII_ENVIRONMENT as SiiEnvironment) || 'CERTIFICATION';
-
         const queryResult = await this.queryEnvioStatusUseCase.execute({
           tenantId,
           trackId: invoice.trackId,
@@ -348,7 +353,10 @@ export class InvoicesController {
   }
 
   @Get(':folio/status/advanced')
-  @ApiOperation({ summary: 'Consultar el DTE individual en certificación vía QueryEstDteAv' })
+  @ApiOperation({
+    summary: 'Consultar el DTE individual vía QueryEstDteAv',
+    description: 'En certificación admite diagnosticar una nota 61 sin sobre guardado. Verifica el XML firmado y el TED sin modificar el estado local.'
+  })
   @ApiParam({ name: 'folio', type: Number, example: 91 })
   @ApiQuery({ name: 'tipoDte', type: Number, required: false, example: 33 })
   @ApiHeader({ name: 'x-tenant-id', required: true })
@@ -363,6 +371,7 @@ export class InvoicesController {
         ESTADO: { type: 'string', nullable: true, description: 'Estado del cuerpo, si está presente.' },
         GLOSA: { type: 'string', nullable: true },
         RECIBIDO: { type: 'string', nullable: true },
+        TRACKID: { type: 'string', nullable: true },
         rawResponse: { type: 'string', description: 'XML interno completo, decodificado del SOAP.' }
       }
     }
@@ -380,8 +389,13 @@ export class InvoicesController {
       );
     }
 
+    const environment = configuredCafEnvironment();
+    if (invoice.environment && invoice.environment !== environment) {
+      throw new FiscalValidationError('El documento pertenece a otro ambiente SII');
+    }
     return this.queryDteStatusUseCase.execute({
       tenantId,
+      environment,
       tipoDte,
       folio,
       signedDteXml: invoice.signedDteXml,

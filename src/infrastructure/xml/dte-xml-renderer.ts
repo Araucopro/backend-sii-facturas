@@ -88,14 +88,22 @@ export class DteXmlRenderer {
     }
 
     // 3.4 Totales
+    const referencia = invoice.referencia;
+    if (invoice.tipoDte.isNote() !== !!referencia ||
+        (referencia && (!invoice.tipoDte.canCancel(referencia.tpoDocRef) || referencia.codRef !== 1))) {
+      throw new FiscalValidationError('La referencia de anulación no corresponde al tipo de nota');
+    }
+    const exenta = invoice.tipoDte.isFacturaExenta() || referencia?.tpoDocRef === 34 ||
+      (invoice.tipoDte.code === 56 && invoice.items.every(item => item.esExento));
+    if (exenta) invoice.totales.validateExempt(invoice.items);
     const totalesEle = encabezado.ele('Totales');
-    if (invoice.totales.getNetoClp() > 0) {
+    if (!exenta && invoice.totales.getNetoClp() > 0) {
       totalesEle.ele('MntNeto').txt(invoice.totales.getNetoClp().toString());
     }
-    if (invoice.totales.getExentoClp() > 0) {
+    if (exenta || invoice.totales.getExentoClp() > 0) {
       totalesEle.ele('MntExe').txt(invoice.totales.getExentoClp().toString());
     }
-    if (invoice.totales.getNetoClp() > 0) {
+    if (!exenta && invoice.totales.getNetoClp() > 0) {
       totalesEle.ele('TasaIVA').txt(invoice.totales.tasaIva.toString());
       totalesEle.ele('IVA').txt(invoice.totales.getIvaClp().toString());
     }
@@ -106,7 +114,8 @@ export class DteXmlRenderer {
       const detEle = docEle.ele('Detalle');
       detEle.ele('NroLinDet').txt(item.linea.toString());
 
-      if (item.esExento) {
+      // Formato DTE, detalle, nota 10: la exención global del 34 se indica por tipo.
+      if (!invoice.tipoDte.isFacturaExenta() && item.esExento) {
         detEle.ele('IndExe').txt('1');
       }
 
@@ -116,14 +125,19 @@ export class DteXmlRenderer {
         detEle.ele('DscItem').txt(item.descripcion);
       }
 
-      const qtyScaled = item.cantidad.getRawScaledAmount();
-      const qtyStr =
-        qtyScaled % 1000000n === 0n
-          ? (qtyScaled / 1000000n).toString()
-          : item.cantidad.toDecimalString(2);
-      detEle.ele('QtyItem').txt(qtyStr);
-
-      detEle.ele('PrcItem').txt(item.precioUnitario.toClpInteger().toString());
+      if (exenta || invoice.tipoDte.code === 56) {
+        // Dec12_6Type: conservar la precisión usada al calcular MontoItem.
+        detEle.ele('QtyItem').txt(item.cantidad.toDecimalString(6).replace(/\.?0+$/, ''));
+        detEle.ele('PrcItem').txt(item.precioUnitario.toDecimalString(6).replace(/\.?0+$/, ''));
+      } else {
+        const qtyScaled = item.cantidad.getRawScaledAmount();
+        const qtyStr =
+          qtyScaled % 1000000n === 0n
+            ? (qtyScaled / 1000000n).toString()
+            : item.cantidad.toDecimalString(2);
+        detEle.ele('QtyItem').txt(qtyStr);
+        detEle.ele('PrcItem').txt(item.precioUnitario.toClpInteger().toString());
+      }
 
       if (item.descuentoPct !== undefined && item.descuentoPct > 0) {
         detEle.ele('DescuentoPct').txt(item.descuentoPct.toString());
@@ -135,6 +149,16 @@ export class DteXmlRenderer {
       }
 
       detEle.ele('MontoItem').txt(item.getMontoItemClp().toString());
+    }
+
+    if (referencia) {
+      const ref = docEle.ele('Referencia');
+      ref.ele('NroLinRef').txt('1');
+      ref.ele('TpoDocRef').txt(String(referencia.tpoDocRef));
+      ref.ele('FolioRef').txt(String(referencia.folioRef));
+      ref.ele('FchRef').txt(referencia.fchRef);
+      ref.ele('CodRef').txt(String(referencia.codRef));
+      ref.ele('RazonRef').txt(referencia.razonRef);
     }
 
     // 5. Reservar el lugar del TED para que el renderizador no reformatee el CAF.
