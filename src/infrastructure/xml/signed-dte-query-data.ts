@@ -100,11 +100,12 @@ export function readStandaloneCreditNoteData(xml: string, folio: number) {
   return verifySignedNote(xml, folio, 61);
 }
 
-// Certificación. La vista XSD no sustituye los bytes firmados.
+// La vista XSD no sustituye los bytes firmados.
 export async function verifySignedNote(
   xml: string,
   folio: number,
-  tipo: 56 | 61
+  tipo: number,
+  environment: 'CERTIFICATION' | 'PRODUCTION' = 'CERTIFICATION'
 ): Promise<SiiDteStatusData> {
   if (findNonLatin1CodePoint(xml) !== undefined || /<!DOCTYPE/i.test(xml) ||
       !(await XsdValidator.validateSignedDte(xml)).isValid) {
@@ -123,7 +124,7 @@ export async function verifySignedNote(
   const da = child(child(dd, 'CAF'), 'DA');
   const range = child(da, 'RNG');
   const issuer = `${data.rutEmpresa}-${data.dvEmpresa}`;
-  if (!ted || extra || field(da, 'IDK') !== '100' || field(da, 'TD') !== String(tipo) ||
+  if (!ted || extra || field(da, 'IDK') !== (environment === 'CERTIFICATION' ? '100' : '300') || field(da, 'TD') !== String(tipo) ||
       field(da, 'RE') !== issuer || folio < Number(field(range, 'D')) ||
       folio > Number(field(range, 'H')) || field(dd, 'RE') !== issuer ||
       field(dd, 'RR') !== `${data.rutReceptor}-${data.dvReceptor}` ||

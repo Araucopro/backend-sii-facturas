@@ -1,5 +1,7 @@
 import { Invoice, InvoiceStatus } from '../entities/invoice.entity.js';
 import { TipoDte } from '../values/dte-type.vo.js';
+import type { Reconciliation, RecoveryGuard } from '../values/transmission.js';
+import type { TransportEvidence } from '../../sii/values/sii-domain.types.js';
 
 export interface FindInvoicesFilters {
   tenantId: string;
@@ -16,15 +18,20 @@ export interface PaginatedResult<T> {
   total: number;
 }
 
-export type TransmissionStep =
-  | { stage: 'PREPARING'; recovery?: { updatedAt: Date; diagnosticXml: string } }
+export type TransmissionStep = { durationMs?: number } & (
+  | { stage: 'PREPARING'; recovery?: RecoveryGuard }
   | { stage: 'READY' }
   | { stage: 'SENDING' }
-  | { stage: 'SUBMITTED'; trackId: string; rawResponse?: string }
-  | { stage: 'UNCERTAIN'; rawResponse?: string; reason: string };
+  | { stage: 'SUBMITTED'; trackId: string; rawResponse?: string; transport?: TransportEvidence }
+  | { stage: 'FAILED' | 'UPLOAD_REJECTED' | 'UNCERTAIN'; rawResponse?: string; reason: string; transport?: TransportEvidence });
 
 export interface TransmissionRepository extends InvoiceRepository {
+  recordClientStatus?(invoice: Invoice, attemptId: string, status: number): Promise<void>;
   transition(invoice: Invoice, attemptId: string, step: TransmissionStep): Promise<void>;
+}
+
+export interface RecoveryRepository extends TransmissionRepository {
+  reconcile(invoice: Invoice, result: Reconciliation): Promise<void>;
 }
 
 export interface InvoiceRepository {
@@ -32,7 +39,8 @@ export interface InvoiceRepository {
   findByFolio(
     tenantId: string,
     tipoDte: TipoDte,
-    folio: number
+    folio: number,
+    environment?: Invoice['environment']
   ): Promise<Invoice | null>;
   findByIdempotencyKey(
     tenantId: string,

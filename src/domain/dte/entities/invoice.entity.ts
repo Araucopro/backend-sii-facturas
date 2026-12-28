@@ -58,6 +58,7 @@ export interface InvoiceProps {
   signedDteXml?: string;
   envioDteXml?: string;
   transmissionStage?: string;
+  transmission?: import('../values/transmission.js').TransmissionAttempt;
   updatedAt?: Date;
   trackId?: string;
   glosaRechazo?: string;
@@ -67,6 +68,7 @@ export interface InvoiceProps {
 export class Invoice {
   public readonly environment?: SiiEnvironment;
   public readonly transmissionStage?: string;
+  public readonly transmission?: InvoiceProps['transmission'];
   public readonly updatedAt?: Date;
   public readonly referencia?: CancellationReference;
   public readonly tenantId: string;
@@ -88,7 +90,8 @@ export class Invoice {
   public readonly idempotencyKey?: string;
 
   private constructor(props: InvoiceProps) {
-    this.transmissionStage = props.transmissionStage;
+    this.transmission = props.transmission;
+    this.transmissionStage = props.transmission?.stage ?? props.transmissionStage;
     this.updatedAt = props.updatedAt;
     this.environment = props.environment;
     this.referencia = props.referencia && Object.freeze({ ...props.referencia });
@@ -291,6 +294,13 @@ export class Invoice {
       throw new FiscalValidationError(
         `No se puede marcar como PERSISTED una factura en estado ${this._estado}. Debe estar en SIGNED.`
       );
+    }
+    this._estado = InvoiceStatus.PERSISTED;
+  }
+
+  public resumeClaimedTransmission(): void {
+    if (this._estado !== InvoiceStatus.UNKNOWN || this._trackId || !this._envioDteXml) {
+      throw new FiscalValidationError('No se puede reanudar el intento');
     }
     this._estado = InvoiceStatus.PERSISTED;
   }

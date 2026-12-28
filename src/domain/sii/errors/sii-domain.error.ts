@@ -1,6 +1,8 @@
 import { DomainError } from '../../dte/errors/fiscal-domain.error.js';
+import type { TransportEvidence } from '../values/sii-domain.types.js';
 
 export class SiiError extends DomainError {
+  public transport?: TransportEvidence;
   constructor(message: string) {
     super(`Error SII: ${message}`);
   }
@@ -17,6 +19,9 @@ export class SiiConnectionError extends SiiError {
     super(`Fallo de conexión o timeout con el SII: ${reason}`);
   }
 }
+
+export class SiiTimeoutError extends SiiConnectionError {}
+export class SiiInvalidResponseError extends SiiError {}
 
 export class SiiSubmissionError extends SiiError {
   public readonly status?: string;

@@ -16,7 +16,19 @@ export interface SiiSendParams {
   dteReferenceIds: string[];
 }
 
+export interface TransportEvidence {
+  phase: 'CONNECT' | 'TLS' | 'WRITE' | 'HEADERS' | 'BODY' | 'COMPLETE' | 'SOAP';
+  reusedSocket?: boolean;
+  httpStatus?: number;
+  bodyBytes?: number;
+  localWriteFinished?: boolean;
+  errorCode?: string;
+  syscall?: string;
+  cause?: string;
+}
+
 export interface SiiSendResult {
+  transport?: TransportEvidence;
   trackId: string;
   status: string;
   rawResponse?: string;

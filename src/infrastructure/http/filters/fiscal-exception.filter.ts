@@ -33,6 +33,7 @@ import {
 import {
   SiiAuthenticationError,
   SiiConnectionError,
+  SiiTimeoutError,
   SiiSubmissionError,
   SiiError
 } from '../../../domain/sii/errors/sii-domain.error.js';
@@ -136,7 +137,7 @@ export class FiscalExceptionFilter implements ExceptionFilter {
     }
 
     // 502 / 504: Gateway SII
-    if (error instanceof SiiConnectionError) {
+    if (error instanceof SiiTimeoutError || (error instanceof SiiConnectionError && !error.transport)) {
       return { status: HttpStatus.GATEWAY_TIMEOUT, error: 'Gateway Timeout' };
     }
     if (

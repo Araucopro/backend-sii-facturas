@@ -16,6 +16,7 @@ import {
   SiiGateway
 } from '../../domain/sii/ports/sii-gateway.port.js';
 import { SiiHttpGateway } from '../../infrastructure/sii/sii-http.gateway.js';
+import { siiTimeouts } from '../../infrastructure/sii/dte-upload-transport.js';
 import { SiiTokenCache } from '../../infrastructure/sii/sii-token-cache.js';
 import { AuthenticateSiiUseCase } from '../../application/use-cases/authenticate-sii.use-case.js';
 import { SubmitEnvioDteUseCase } from '../../application/use-cases/submit-envio-dte.use-case.js';
@@ -29,8 +30,7 @@ import { QueryDteStatusUseCase } from '../../application/use-cases/query-dte-sta
     {
       provide: SII_GATEWAY_TOKEN,
       useFactory: (config?: ConfigService) => {
-        const timeoutMs = config?.get<number>('SII_TIMEOUT_MS') ?? 30000;
-        return new SiiHttpGateway({ timeoutMs });
+        return new SiiHttpGateway(siiTimeouts(key => config?.get(key)));
       },
       inject: [{ token: ConfigService, optional: true }]
     },

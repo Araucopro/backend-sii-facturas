@@ -20,6 +20,8 @@ import { InvoiceTotals } from '../../../domain/dte/values/invoice-totals.vo.js';
 import { InvoiceDocument, getInvoiceModel } from './schemas/invoice.schema.js';
 import { Model } from 'mongoose';
 import { FiscalValidationError } from '../../../domain/dte/errors/fiscal-domain.error.js';
+import type { Reconciliation } from '../../../domain/dte/values/transmission.js';
+import { xmlHashes } from '../../../application/transmission-context.js';
 
 @Injectable()
 export class MongoInvoiceRepository implements TransmissionRepository {
@@ -46,43 +48,104 @@ export class MongoInvoiceRepository implements TransmissionRepository {
     };
     const now = new Date();
     const fields: Record<string, unknown> = {};
+    const push: Record<string, unknown> = {};
     if (step.stage === 'PREPARING') {
       filter.transmission = { $exists: false };
       filter.envioDteXml = null;
-      if (step.recovery) filter.updatedAt = step.recovery.updatedAt;
+      if (step.recovery) {
+        const { updatedAt, reconciliation } = step.recovery;
+        if (!reconciliation.authorized || reconciliation.result !== 'NOT_RECEIVED') {
+          throw new FiscalValidationError('Falta autorización de recuperación');
+        }
+        Object.assign(filter, this.snapshot(invoice), { updatedAt });
+        if (invoice.transmission) {
+          delete filter.transmission;
+          push.transmissionHistory = { ...invoice.transmission, hashes: xmlHashes(invoice) };
+        }
+        push.reconciliations = reconciliation;
+        fields.estado = InvoiceStatus.PERSISTED;
+      }
       fields.transmission = {
-        attemptId, stage: step.stage, claimedAt: now, requiresReconciliation: false,
-        diagnosticXml: step.recovery?.diagnosticXml
+        attemptId, stage: invoice.envioDteXml ? 'READY' : step.stage,
+        claimedAt: now, readyAt: invoice.envioDteXml ? now : undefined,
+        requiresReconciliation: false, hashes: xmlHashes(invoice),
+        reconciliation: step.recovery?.reconciliation
       };
     } else {
-      if (!invoice.envioDteXml) throw new FiscalValidationError('Falta el sobre firmado');
+      if (!invoice.envioDteXml && step.stage !== 'FAILED') throw new FiscalValidationError('Falta el sobre firmado');
       filter['transmission.attemptId'] = attemptId;
-      filter['transmission.stage'] = step.stage === 'READY' ? 'PREPARING'
-        : step.stage === 'SENDING' ? 'READY' : 'SENDING';
-      filter.envioDteXml = step.stage === 'READY' ? null : invoice.envioDteXml;
+      filter['transmission.stage'] = step.stage === 'FAILED' ? { $in: ['PREPARING', 'READY'] }
+        : step.stage === 'READY' ? 'PREPARING' : step.stage === 'SENDING' ? 'READY' : 'SENDING';
+      if (step.stage !== 'FAILED') filter.envioDteXml = step.stage === 'READY' ? null : invoice.envioDteXml;
       fields['transmission.stage'] = step.stage;
       if (step.stage === 'READY') {
         fields.envioDteXml = invoice.envioDteXml;
+        fields['transmission.hashes'] = xmlHashes(invoice);
         fields['transmission.readyAt'] = now;
       } else if (step.stage === 'SENDING') {
         fields['transmission.startedAt'] = now;
         fields['transmission.requiresReconciliation'] = true;
       } else {
         fields['transmission.finishedAt'] = now;
+        fields['transmission.durationMs'] = step.durationMs;
+        fields['transmission.transport'] = step.transport;
         fields['transmission.rawResponse'] = step.rawResponse;
         if (step.stage === 'SUBMITTED') {
           fields.estado = InvoiceStatus.SUBMITTED;
           fields.trackId = step.trackId;
           fields['transmission.requiresReconciliation'] = false;
         } else {
-          fields.estado = InvoiceStatus.UNKNOWN;
+          if (step.stage !== 'FAILED') fields.estado = InvoiceStatus.UNKNOWN;
           fields['transmission.reason'] = step.reason;
+          fields['transmission.requiresReconciliation'] = true;
         }
       }
     }
-    const result = await this.invoiceModel.updateOne(filter, { $set: fields }, {
-      upsert: false, writeConcern: { w: 'majority', j: true }
-    });
+    await this.commit(filter, fields, push);
+  }
+
+  private snapshot(invoice: Invoice) {
+    return {
+      tenantId: invoice.tenantId, environment: invoice.environment, tipoDte: invoice.tipoDte.code,
+      folio: invoice.folio, updatedAt: invoice.updatedAt, estado: invoice.estado,
+      trackId: invoice.trackId ?? null, idempotencyKey: invoice.idempotencyKey ?? null,
+      signedDteXml: invoice.signedDteXml, envioDteXml: invoice.envioDteXml ?? null, tedXml: invoice.tedXml ?? null,
+      ...(invoice.transmission ? {
+        'transmission.attemptId': invoice.transmission.attemptId,
+        'transmission.stage': invoice.transmission.stage
+      } : { transmission: { $exists: false } })
+    };
+  }
+
+  public async reconcile(invoice: Invoice, result: Reconciliation) {
+    const fields: Record<string, unknown> = {};
+    if (result.result === 'TRACK_RECOVERED') {
+      fields.trackId = result.trackId;
+      fields.estado = InvoiceStatus.SUBMITTED;
+      if (invoice.transmission) {
+        fields['transmission.stage'] = 'SUBMITTED';
+        fields['transmission.requiresReconciliation'] = false;
+        fields['transmission.reconciliation'] = result;
+      }
+    }
+    await this.commit(this.snapshot(invoice), fields, { reconciliations: result });
+  }
+
+  public async recordClientStatus(invoice: Invoice, attemptId: string, status: number) {
+    const scope = { tenantId: invoice.tenantId, environment: invoice.environment,
+      tipoDte: invoice.tipoDte.code, folio: invoice.folio };
+    const result = await this.invoiceModel.updateOne({ ...scope, 'transmission.attemptId': attemptId },
+      { $set: { 'transmission.clientHttpStatus': status } });
+    if (!result.matchedCount) {
+      await this.invoiceModel.updateOne({ ...scope, 'transmissionHistory.attemptId': attemptId },
+        { $set: { 'transmissionHistory.$.clientHttpStatus': status } }, { timestamps: false });
+    }
+  }
+
+  private async commit(filter: Record<string, unknown>, fields: Record<string, unknown>, push: Record<string, unknown>) {
+    const result = await this.invoiceModel.updateOne(filter, {
+      $set: fields, ...(Object.keys(push).length ? { $push: push } : {})
+    }, { upsert: false, writeConcern: { w: 'majority', j: true } });
     if (!result.acknowledged || result.modifiedCount !== 1) {
       throw new FiscalValidationError('Transmisión bloqueada: cambió el documento o el intento');
     }
@@ -136,12 +199,14 @@ export class MongoInvoiceRepository implements TransmissionRepository {
   public async findByFolio(
     tenantId: string,
     tipoDte: TipoDte,
-    folio: number
+    folio: number,
+    environment?: Invoice['environment']
   ): Promise<Invoice | null> {
     const doc = await this.invoiceModel
       .findOne({
         tenantId,
         tipoDte: tipoDte.code,
+        ...(environment ? { environment } : {}),
         folio
       })
       .exec();
@@ -350,6 +415,8 @@ export class MongoInvoiceRepository implements TransmissionRepository {
       signedDteXml: doc.signedDteXml,
       envioDteXml: doc.envioDteXml,
       transmissionStage: doc.transmission?.stage,
+      transmission: doc.transmission && (typeof doc.toObject === 'function'
+        ? doc.toObject().transmission : doc.transmission),
       updatedAt: doc.updatedAt,
       trackId: doc.trackId,
       glosaRechazo: doc.glosaRechazo,

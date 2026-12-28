@@ -13,7 +13,7 @@ import type {
 } from '../../domain/sii/values/sii-domain.types.js';
 import {
   SiiAuthenticationError,
-  SiiConnectionError,
+  SiiInvalidResponseError,
   SiiSubmissionError,
   SiiError
 } from '../../domain/sii/errors/sii-domain.error.js';
@@ -24,24 +24,7 @@ import {
 } from '../xml/xml-encoding.js';
 import { EnvioDteBuilder } from '../xml/envio-dte-builder.js';
 
-const describeFetchError = (error: unknown): string => {
-  if (!(error instanceof Error)) {
-    return String(error);
-  }
-
-  const cause = (error as Error & { cause?: unknown }).cause;
-  if (cause === undefined) {
-    return error.message;
-  }
-
-  const causeMessage = cause instanceof Error ? cause.message : String(cause);
-  const causeCode =
-    typeof cause === 'object' && cause !== null && 'code' in cause
-      ? cause.code
-      : undefined;
-  const code = typeof causeCode === 'string' ? `${causeCode}: ` : '';
-  return `${error.message}; causa: ${code}${causeMessage}`;
-};
+import { DteUploadTransport, milliseconds, networkError, type UploadTimeouts, type UploadTransport } from './dte-upload-transport.js';
 
 const extractXmlTagValue = (
   xml: string,
@@ -66,13 +49,17 @@ const extractXmlTagValue = (
 
 export interface SiiHttpGatewayOptions {
   timeoutMs?: number;
+  upload?: UploadTransport;
+  limits?: UploadTimeouts;
 }
 
 export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
   private readonly timeoutMs: number;
+  private readonly upload: UploadTransport;
 
   constructor(options?: SiiHttpGatewayOptions) {
-    this.timeoutMs = options?.timeoutMs ?? 30000;
+    this.timeoutMs = milliseconds(options?.timeoutMs, 30000);
+    this.upload = options?.upload ?? new DteUploadTransport(options?.limits);
   }
 
   private getBaseUrl(env: SiiEnvironment): string {
@@ -100,7 +87,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
 
     if (!match || !match[1]) {
       throw new SiiAuthenticationError(
-        `Respuesta del SII no contiene una semilla válida. Respuesta: ${responseText.slice(0, 200)}`
+        'Respuesta del SII sin semilla válida'
       );
     }
 
@@ -130,15 +117,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
       responseText.match(/&lt;TOKEN&gt;([A-Za-z0-9_-]+)&lt;\/TOKEN&gt;/i);
 
     if (!match || !match[1]) {
-      // Verificar si hay glosa de error
-      const glosaMatch =
-        responseText.match(/<GLOSA>([\s\S]*?)<\/GLOSA>/i) ||
-        responseText.match(/&lt;GLOSA&gt;([\s\S]*?)&lt;\/GLOSA&gt;/i);
-
-      const glosa = glosaMatch ? glosaMatch[1] : responseText.slice(0, 200);
-      throw new SiiAuthenticationError(
-        `El SII rechazó la solicitud de token: ${glosa}`
-      );
+      throw new SiiAuthenticationError('El SII no entregó un token válido');
     }
 
     return match[1];
@@ -176,48 +155,39 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     const blob = new Blob([xmlBuffer], { type: 'text/xml' });
     formData.append('archivo', blob, 'envio.xml');
 
-    let response: Response;
+    const result = await this.upload.post(url, formData, {
+      Cookie: `TOKEN=${params.token}`,
+      'User-Agent': 'Mozilla/4.0 (compatible; PROG 1.0; Windows NT 5.0; YComp 5.0.2.4)'
+    });
+    const invalid = () => networkError(new SiiInvalidResponseError(
+      `Respuesta de carga inválida o ambigua (HTTP ${result.status})`
+    ), result.transport);
+    if (result.status !== 200 || /<!DOCTYPE/i.test(result.text)) throw invalid();
+    let root: XMLBuilder;
     try {
-      response = await fetch(url, {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          Cookie: `TOKEN=${params.token}`,
-          'User-Agent':
-            'Mozilla/4.0 (compatible; PROG 1.0; Windows NT 5.0; YComp 5.0.2.4)'
-        },
-        body: formData,
-        signal: AbortSignal.timeout(this.timeoutMs)
-      });
-    } catch (err: unknown) {
-      throw new SiiConnectionError(
-        `Fallo de conexión al enviar DTE a ${url}: ${describeFetchError(err)}`
-      );
+      root = create(result.text).root();
+    } catch {
+      throw invalid();
     }
-
-    const responseText = await response.text();
-
-    const statusMatch = responseText.match(/<STATUS>(\d+)<\/STATUS>/i);
-    const trackIdMatch = responseText.match(/<TRACKID>(\d+)<\/TRACKID>/i);
-    const status = statusMatch ? statusMatch[1] : undefined;
-    const trackId = trackIdMatch ? trackIdMatch[1] : undefined;
-
-    if (response.ok && status === '0' && trackId && !/^0+$/.test(trackId)) {
-      return {
-        trackId,
-        status,
-        rawResponse: responseText
-      };
+    const values = (name: string) => root.filter(({ node }) =>
+      'localName' in node && node.localName === name, false, true
+    ).map(x => x.node.textContent?.trim() ?? '');
+    const statuses = values('STATUS');
+    const tracks = values('TRACKID');
+    if (root.node.nodeName !== 'RECEPCIONDTE' || statuses.length !== 1 ||
+        !/^\d+$/.test(statuses[0]) || tracks.length > 1) throw invalid();
+    const status = statuses[0];
+    const trackId = tracks[0];
+    // No persistir campos libres de la respuesta que puedan contener secretos.
+    const rawResponse = `<RECEPCIONDTE><STATUS>${status}</STATUS>` +
+      (trackId && /^\d+$/.test(trackId) ? `<TRACKID>${trackId}</TRACKID>` : '') + '</RECEPCIONDTE>';
+    if (status !== '0') {
+      if (trackId && !/^0+$/.test(trackId)) throw invalid();
+      throw networkError(new SiiSubmissionError(`Carga rechazada por el SII (STATUS ${status})`,
+        status, rawResponse), result.transport);
     }
-
-    const detailMatch = responseText.match(/<DETAIL>([\s\S]*?)<\/DETAIL>/i);
-    const detail = detailMatch ? detailMatch[1] : responseText.slice(0, 300);
-
-    throw new SiiSubmissionError(
-      `El SII rechazó el envío de DTE (STATUS: ${status ?? 'desconocido'}): ${detail}`,
-      status,
-      responseText
-    );
+    if (!trackId || !/^\d+$/.test(trackId) || /^0+$/.test(trackId)) throw invalid();
+    return { trackId, status, rawResponse, transport: result.transport };
   }
 
   public async querySendStatus(
@@ -359,7 +329,7 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     envelope: string,
     action: string
   ): Promise<string> {
-    let response: Response;
+    let response: Response | undefined;
     try {
       response = await fetch(url, {
         method: 'POST',
@@ -371,18 +341,18 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
         body: envelope,
         signal: AbortSignal.timeout(this.timeoutMs)
       });
-    } catch (err: unknown) {
-      throw new SiiConnectionError(
-        `Fallo de conexión SOAP con ${url}: ${describeFetchError(err)}`
-      );
+      const text = await response.text();
+      if (!response.ok || !text.trim() || /<!DOCTYPE/i.test(text)) {
+        throw new SiiInvalidResponseError(`Respuesta SOAP inválida (HTTP ${response.status})`);
+      }
+      try {
+        create(text).root();
+      } catch {
+        throw new SiiInvalidResponseError('XML SOAP inválido');
+      }
+      return text;
+    } catch (error) {
+      throw networkError(error, { phase: 'SOAP', httpStatus: response?.status });
     }
-
-    if (!response.ok && response.status !== 500) {
-      throw new SiiConnectionError(
-        `HTTP ${response.status} en servicio SOAP ${url}: ${response.statusText}`
-      );
-    }
-
-    return await response.text();
   }
 }

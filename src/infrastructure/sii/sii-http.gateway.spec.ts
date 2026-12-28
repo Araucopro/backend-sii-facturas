@@ -5,6 +5,7 @@ import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.err
 import {
   SiiAuthenticationError,
   SiiConnectionError,
+  SiiInvalidResponseError,
   SiiSubmissionError
 } from '../../domain/sii/errors/sii-domain.error.js';
 import { DteSigner } from '../crypto/dte-signer.js';
@@ -91,25 +92,21 @@ describe('SiiHttpGateway', () => {
     let capturedHeaders: Headers | undefined;
     let capturedBody: any;
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init: any) => {
+    const post = vi.fn(async (url: string, data: FormData, headers: any) => {
         expect(url).toBe('https://maullin.sii.cl/cgi_dte/UPL/DTEUpload');
-        capturedHeaders = init.headers;
-        capturedBody = init.body;
+        capturedHeaders = headers;
+        capturedBody = data;
 
-        return new Response(
+        return { transport: { phase: 'COMPLETE' as const }, status: 200, text:
           `<RECEPCIONDTE>
           <RUTSENDER>15123456</RUTSENDER>
           <RUTCOMPANY>76123456</RUTCOMPANY>
           <STATUS>0</STATUS>
           <TRACKID>8877665544</TRACKID>
-        </RECEPCIONDTE>`,
-          { status: 200 }
-        );
+        </RECEPCIONDTE>` };
       });
 
-    const gateway = new SiiHttpGateway();
+    const gateway = new SiiHttpGateway({ upload: { post } });
     const result = await gateway.sendDte({
       env: 'CERTIFICATION',
       token: 'SESSION_TOKEN_123',
@@ -140,10 +137,10 @@ describe('SiiHttpGateway', () => {
 
   it('debe bloquear el POST si falla la firma del DTE en el XML serializado', async () => {
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock;
+    const upload = { post: fetchMock };
     vi.mocked(DteSigner.verify).mockReturnValue(false);
 
-    const gateway = new SiiHttpGateway();
+    const gateway = new SiiHttpGateway({ upload });
     await expect(
       gateway.sendDte({
         env: 'CERTIFICATION',
@@ -161,10 +158,10 @@ describe('SiiHttpGateway', () => {
 
   it('debe bloquear el POST si falla la firma de SetDTE en el XML serializado', async () => {
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock;
+    const upload = { post: fetchMock };
     vi.mocked(EnvioDteBuilder.verify).mockReturnValue(false);
 
-    const gateway = new SiiHttpGateway();
+    const gateway = new SiiHttpGateway({ upload });
     await expect(
       gateway.sendDte({
         env: 'CERTIFICATION',
@@ -182,9 +179,9 @@ describe('SiiHttpGateway', () => {
 
   it('debe rechazar caracteres no representables en ISO-8859-1 antes del fetch', async () => {
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock;
+    const upload = { post: fetchMock };
 
-    const gateway = new SiiHttpGateway();
+    const gateway = new SiiHttpGateway({ upload });
     await expect(
       gateway.sendDte({
         env: 'CERTIFICATION',
@@ -199,18 +196,35 @@ describe('SiiHttpGateway', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('debe lanzar SiiSubmissionError si el SII responde con STATUS diferente de 0', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        `<RECEPCIONDTE>
-          <STATUS>3</STATUS>
-          <DETAIL>Error de esquema: Caratula invalida</DETAIL>
-        </RECEPCIONDTE>`,
-        { status: 200 }
-      )
-    );
+  it('clasifica un corte durante response.text() de SOAP sin exponer el cuerpo', async () => {
+    const text = vi.fn().mockRejectedValue(Object.assign(new Error('TOKEN=privado'), { code: 'ECONNRESET' }));
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, text });
+    await expect(new SiiHttpGateway().getSeed('CERTIFICATION')).rejects.toMatchObject({
+      transport: { phase: 'SOAP', errorCode: 'ECONNRESET', httpStatus: 200 }
+    });
+    expect(text).toHaveBeenCalledOnce();
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+  });
 
-    const gateway = new SiiHttpGateway();
+  it.each([[302, ''], [200, '<STATUS>0</STATUS>'],
+    [200, '<RECEPCIONDTE><STATUS>0</STATUS></RECEPCIONDTE>'],
+    [200, '<RECEPCIONDTE><STATUS>1</STATUS><TRACKID>42</TRACKID></RECEPCIONDTE>'],
+    [200, '<RECEPCIONDTE><STATUS>0</STATUS><TRACKID>1</TRACKID><TRACKID>2</TRACKID></RECEPCIONDTE>']
+  ])('bloquea redirecciones y acuses ambiguos (%s, %s)', async (status, text) => {
+    const post = vi.fn().mockResolvedValue({ status, text, transport: { phase: 'COMPLETE', httpStatus: status } });
+    await expect(new SiiHttpGateway({ upload: { post } }).sendDte({
+      env: 'CERTIFICATION', token: 'test', rutSender: Rut.of('15123456-9'),
+      rutCompany: Rut.of('76123456-0'), envioDteXml, dteReferenceIds: ['F55T33']
+    })).rejects.toBeInstanceOf(SiiInvalidResponseError);
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it('debe lanzar SiiSubmissionError si el SII responde con STATUS diferente de 0', async () => {
+    const upload = { post: vi.fn().mockResolvedValue({
+      status: 200, text: '<RECEPCIONDTE><STATUS>3</STATUS></RECEPCIONDTE>', transport: { phase: 'COMPLETE' }
+    }) };
+
+    const gateway = new SiiHttpGateway({ upload });
     await expect(
       gateway.sendDte({
         env: 'CERTIFICATION',

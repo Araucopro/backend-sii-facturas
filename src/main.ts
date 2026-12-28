@@ -5,10 +5,15 @@ import { apiReference } from '@scalar/nestjs-api-reference';
 import { AppModule } from './app.module.js';
 import { FiscalExceptionFilter } from './infrastructure/http/filters/fiscal-exception.filter.js';
 
+import { clientResponse } from './application/transmission-context.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // Filtro global de excepciones de dominio fiscal
+  app.use((_request: IncomingMessage, response: ServerResponse, next: () => void) =>
+    clientResponse.run(response, next));
   app.useGlobalFilters(new FiscalExceptionFilter());
 
   // Validación global de DTOs

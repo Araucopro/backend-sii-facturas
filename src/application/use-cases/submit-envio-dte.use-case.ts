@@ -4,7 +4,7 @@ import {
 } from '../../domain/dte/entities/invoice.entity.js';
 import { AuthenticateSiiUseCase } from './authenticate-sii.use-case.js';
 import { SiiGateway } from '../../domain/sii/ports/sii-gateway.port.js';
-import { SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
+import { SiiEnvironment, TransportEvidence } from '../../domain/sii/values/sii-domain.types.js';
 import { Rut } from '../../domain/shared/rut.vo.js';
 import { TenantMismatchError } from '../../domain/folio/errors/folio-domain.error.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
@@ -22,6 +22,7 @@ export interface SubmitEnvioDteDto {
 }
 
 export interface SubmitEnvioDteResult {
+  transport?: TransportEvidence;
   trackId: string;
   rawResponse?: string;
   environment: SiiEnvironment;
@@ -107,6 +108,7 @@ export class SubmitEnvioDteUseCase {
       return {
         trackId: sendResult.trackId,
         rawResponse: sendResult.rawResponse,
+        transport: sendResult.transport,
         environment: env,
         invoices: dto.invoices
       };

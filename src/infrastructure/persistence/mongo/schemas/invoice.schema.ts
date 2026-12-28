@@ -1,3 +1,4 @@
+import type { TransmissionAttempt, Reconciliation } from '../../../../domain/dte/values/transmission.js';
 import mongoose, { Schema, type Document, type Model, model } from 'mongoose';
 import type { CancellationReference } from '../../../../domain/dte/entities/invoice.entity.js';
 import type { SiiEnvironment } from '../../../../domain/sii/values/sii-domain.types.js';
@@ -66,24 +67,36 @@ export interface InvoiceDocument extends Document {
   dteXml?: string;
   signedDteXml?: string;
   envioDteXml?: string;
-  transmission?: {
-    attemptId: string;
-    stage: string;
-    claimedAt: Date;
-    readyAt?: Date;
-    startedAt?: Date;
-    finishedAt?: Date;
-    requiresReconciliation: boolean;
-    diagnosticXml?: string;
-    rawResponse?: string;
-    reason?: string;
-  };
+  transmission?: TransmissionAttempt;
+  transmissionHistory?: TransmissionAttempt[];
+  reconciliations?: Reconciliation[];
   trackId?: string;
   glosaRechazo?: string;
   observaciones?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
+
+const reconciliationSchema = new Schema({
+  at: Date, result: String, trackId: String, operator: String, attemptId: String,
+  historyCheckedAt: Date, authorized: Boolean
+}, { _id: false });
+
+const attemptSchema = new Schema({
+  attemptId: { type: String, required: true },
+  stage: { type: String, required: true,
+    enum: ['PREPARING', 'READY', 'SENDING', 'SUBMITTED', 'UNCERTAIN', 'FAILED', 'UPLOAD_REJECTED'] },
+  claimedAt: { type: Date, required: true },
+  readyAt: Date, startedAt: Date, finishedAt: Date, durationMs: Number,
+  requiresReconciliation: { type: Boolean, required: true },
+  diagnosticXml: String, rawResponse: String, reason: String, clientHttpStatus: Number,
+  hashes: { signedDteXml: String, envioDteXml: String, tedXml: String },
+  transport: {
+    phase: String, reusedSocket: Boolean, httpStatus: Number, bodyBytes: Number,
+    localWriteFinished: Boolean, errorCode: String, syscall: String, cause: String
+  },
+  reconciliation: reconciliationSchema
+}, { _id: false });
 
 export const InvoiceSchema = new Schema<InvoiceDocument>(
   {
@@ -152,22 +165,9 @@ export const InvoiceSchema = new Schema<InvoiceDocument>(
     dteXml: { type: String, required: false },
     signedDteXml: { type: String, required: false },
     envioDteXml: { type: String, required: false },
-    transmission: {
-      type: new Schema({
-        attemptId: { type: String, required: true },
-        stage: { type: String, required: true,
-          enum: ['PREPARING', 'READY', 'SENDING', 'SUBMITTED', 'UNCERTAIN'] },
-        claimedAt: { type: Date, required: true },
-        readyAt: Date,
-        startedAt: Date,
-        finishedAt: Date,
-        requiresReconciliation: { type: Boolean, required: true },
-        diagnosticXml: String,
-        rawResponse: String,
-        reason: String
-      }, { _id: false }),
-      required: false
-    },
+    transmission: { type: attemptSchema, required: false },
+    transmissionHistory: { type: [attemptSchema], default: undefined },
+    reconciliations: { type: [reconciliationSchema], default: undefined },
     trackId: { type: String, required: false },
     glosaRechazo: { type: String, required: false },
     observaciones: { type: [String], required: false }

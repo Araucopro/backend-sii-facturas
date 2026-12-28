@@ -93,7 +93,9 @@ describe('MongoInvoiceRepository', () => {
     const updatedAt = new Date();
     mockModel.updateOne = vi.fn().mockResolvedValue({ acknowledged: true, modifiedCount: 1 });
     await repository.transition(note, 'a', {
-      stage: 'PREPARING', recovery: { updatedAt, diagnosticXml: '<test/>' }
+      stage: 'PREPARING', recovery: { updatedAt, reconciliation: {
+        at: new Date(), result: 'NOT_RECEIVED', authorized: true
+      } }
     });
     expect(mockModel.updateOne.mock.calls[0][0]).toMatchObject({
       tenantId: note.tenantId, environment: 'CERTIFICATION', tipoDte: 61, folio: 9,

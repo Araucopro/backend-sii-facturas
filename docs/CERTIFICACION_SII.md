@@ -1,5 +1,7 @@
 # Certificación DTE ante el SII (Chile) — Plan de Hitos y Roadmap
 
+Para una operación con transmisión incierta, consultar el [procedimiento de conciliación y recuperación del envío](RECUPERACION_TRANSMISION.md). Incluye los datos verificados y los comandos para el folio 56-87.
+
 ## 1. Contexto Normativo y Realidad del Proceso
 
 El Servicio de Impuestos Internos (SII) estructura la certificación de Facturación Electrónica en etapas secuenciales y obligatorias.

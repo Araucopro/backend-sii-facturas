@@ -14,6 +14,14 @@ import request from 'supertest';
 import type { Model } from 'mongoose';
 import crypto from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
+import { MongoInvoiceRepository } from '../src/infrastructure/persistence/mongo/mongo-invoice.repository.js';
+import { CERTIFICATE_REPOSITORY_TOKEN } from '../src/domain/certificate/ports/certificate.repository.js';
+import { CreateEnvioDteUseCase } from '../src/application/use-cases/create-envio-dte.use-case.js';
+import { SubmitEnvioDteUseCase } from '../src/application/use-cases/submit-envio-dte.use-case.js';
+import { TransmitPersistedInvoice } from '../src/application/use-cases/transmit-persisted-invoice.js';
+import { RecoverTransmissionUseCase } from '../src/application/use-cases/recover-transmission.use-case.js';
+import { xmlHashes } from '../src/application/transmission-context.js';
+import { TipoDte } from '../src/domain/dte/values/dte-type.vo.js';
 import {
   SII_GATEWAY_TOKEN,
   type SiiGateway
@@ -441,7 +449,7 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     expect(pdf.body.length).toBeGreaterThan(0);
   });
 
-  it('reintenta una factura histórica sin resolución en su emisor conservando el folio y la clave de idempotencia', async () => {
+  it('bloquea el POST duplicado y recupera una factura histórica una sola vez bajo concurrencia', async () => {
     const tenantId = nextTenantId('resolucion-reintento');
     const idempotencyKey = 'e2e-resolucion-reintento';
     await configureIssuer(tenantId, { nroResol: 0 }).expect(200);
@@ -449,6 +457,7 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     await importCaf(tenantId, createCafXml(1, 10)).expect(201);
 
     const gateway = app.get<SiiGateway>(SII_GATEWAY_TOKEN);
+    const sendsBefore = vi.mocked(gateway.sendDte).mock.calls.length;
     vi.mocked(gateway.sendDte).mockRejectedValueOnce(
       new SiiConnectionError('Timeout simulado para comprobar el reintento')
     );
@@ -471,13 +480,71 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     const retry = await issueInvoiceValidated(tenantId, idempotencyKey, 200);
     expect(retry.body.folio).toBe(1);
     expect(retry.body.isDuplicate).toBe(true);
-    expect(retry.body.estado).toBe('SUBMITTED');
+    expect(retry.body.estado).toBe('UNKNOWN');
+    expect(vi.mocked(gateway.sendDte).mock.calls.length).toBe(sendsBefore + 1);
     expect(await invoiceModel.countDocuments({ tenantId })).toBe(1);
     const folios = await getFolioStatus(tenantId).expect(200);
     expect(folios.body.ultimoAsignado).toBe(1);
     const envio = await getInvoiceEnvio(tenantId, 1);
     expect(envio.text).toContain('<FchResol>2025-04-10</FchResol>');
     expect(envio.text).toContain('<NroResol>0</NroResol>');
+    const repo = new MongoInvoiceRepository(invoiceModel);
+    const inv = (await repo.findByFolio(tenantId, TipoDte.of(33), 1, 'CERTIFICATION'))!;
+    const rawResponse = '<RESPUESTA><RESP_HDR><ESTADO>0</ESTADO></RESP_HDR>' +
+      '<RESP_BODY><ESTADO>FAU</ESTADO><RECIBIDO>NO</RECIBIDO></RESP_BODY></RESPUESTA>';
+    const diagnostic = { executeForRecovery: vi.fn().mockResolvedValue({
+      ESTADO: 'FAU', RECIBIDO: 'NO', TRACKID: null, RESP_HDR: 'ok', RESP_BODY: 'ok', rawResponse
+    }) };
+    const recover = new RecoverTransmissionUseCase(repo, { find: vi.fn() }, diagnostic,
+      new TransmitPersistedInvoice(repo, app.get(CERTIFICATE_REPOSITORY_TOKEN),
+        app.get(CreateEnvioDteUseCase), app.get(SubmitEnvioDteUseCase)), 90000);
+    const input = { tenantId, environment: 'CERTIFICATION', tipoDte: 33, folio: 1, idempotencyKey,
+      hashes: xmlHashes(inv), updatedAt: inv.updatedAt!, attemptId: inv.transmission!.attemptId,
+      expectedTotal: inv.totales.getTotalClp(), authorization: { action: 'TRANSMIT_ONCE',
+        operator: 'e2e', previousWorkerStopped: true, historyHasNoUpload: true, historyCheckedAt: new Date() }
+    } as const;
+    const results = await Promise.allSettled([recover.execute(input), recover.execute(input)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(vi.mocked(gateway.sendDte).mock.calls.length).toBe(sendsBefore + 2);
+    const recovered = await invoiceModel.findOne({ tenantId, idempotencyKey }).lean();
+    expect(recovered?.envioDteXml).toEqual(stored!.envioDteXml);
+    expect(recovered?.transmissionHistory?.[0]?.attemptId).toBe(input.attemptId);
+    expect(recovered?.transmission?.stage).toBe('SUBMITTED');
+  });
+
+  it('concilia SENDING tras una interrupción entre el POST y el guardado del acuse', async () => {
+    const tenantId = nextTenantId('sending');
+    const idempotencyKey = 'e2e-sending';
+    await setupIssuerAndCertificate(tenantId);
+    await importCaf(tenantId, createCafXml(1, 2)).expect(201);
+    const repository = new MongoInvoiceRepository(invoiceModel);
+    const gateway = app.get<SiiGateway>(SII_GATEWAY_TOKEN);
+    const before = vi.mocked(gateway.sendDte).mock.calls.length;
+    const transition = MongoInvoiceRepository.prototype.transition;
+    const crash = vi.spyOn(MongoInvoiceRepository.prototype, 'transition')
+      .mockImplementation(function(this: MongoInvoiceRepository, document, id, step) {
+        if (step.stage === 'SUBMITTED') throw new Error('Interrupción después del acuse');
+        return transition.call(this, document, id, step);
+      });
+    try { await issueInvoice(tenantId, idempotencyKey, 500); } finally { crash.mockRestore(); }
+    const inv = (await repository.findByFolio(tenantId, TipoDte.of(33), 1, 'CERTIFICATION'))!;
+    expect(inv.transmissionStage).toBe('SENDING');
+    const diagnostic = { executeForRecovery: vi.fn().mockResolvedValue({
+      ESTADO: 'DOK', RECIBIDO: 'SI', TRACKID: '001234', RESP_HDR: 'ok', RESP_BODY: 'ok',
+      rawResponse: '<RESPUESTA><RESP_HDR><ESTADO>0</ESTADO></RESP_HDR><RESP_BODY>' +
+        '<RECIBIDO>SI</RECIBIDO><ESTADO>DOK</ESTADO><TRACKID>001234</TRACKID></RESP_BODY></RESPUESTA>'
+    }) };
+    const recover = new RecoverTransmissionUseCase(repository, { find: vi.fn() }, diagnostic,
+      new TransmitPersistedInvoice(repository, app.get(CERTIFICATE_REPOSITORY_TOKEN),
+        app.get(CreateEnvioDteUseCase), app.get(SubmitEnvioDteUseCase)), 90000);
+    const input = { tenantId, environment: 'CERTIFICATION', tipoDte: 33, folio: 1, idempotencyKey,
+      updatedAt: inv.updatedAt!, attemptId: inv.transmission!.attemptId, hashes: xmlHashes(inv),
+      expectedTotal: inv.totales.getTotalClp() } as const;
+    expect((await recover.execute(input)).outcome).toBe('TRACK_RECOVERED');
+    expect(vi.mocked(gateway.sendDte).mock.calls.length).toBe(before + 1);
+    expect(await invoiceModel.findOne({ tenantId, idempotencyKey }).lean()).toMatchObject({
+      trackId: '001234', estado: 'SUBMITTED', transmission: { stage: 'SUBMITTED', requiresReconciliation: false }
+    });
   });
 
   it('en CERTIFICATION conserva la fecha configurada y reemplaza el número de resolución por 0', async () => {

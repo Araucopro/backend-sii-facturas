@@ -2,7 +2,7 @@ import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.err
 import type { SiiDteStatusGateway } from '../../domain/sii/ports/sii-gateway.port.js';
 import type { SiiDteStatusResult, SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
 import {
-  readStandaloneCreditNoteData, readVerifiedDteQueryData
+  readStandaloneCreditNoteData, readVerifiedDteQueryData, verifySignedNote
 } from '../../infrastructure/xml/signed-dte-query-data.js';
 import { configuredCafEnvironment } from '../../domain/folio/caf-environment.js';
 import type { AuthenticateSiiUseCase } from './authenticate-sii.use-case.js';
@@ -26,6 +26,16 @@ export class QueryDteStatusUseCase {
   ) {
     this.authenticateSii = authenticateSii;
     this.gateway = gateway;
+  }
+
+  public async executeForRecovery(dto: QueryDteStatusDto): Promise<SiiDteStatusResult> {
+    if (!dto.signedDteXml || dto.environment !== configuredCafEnvironment()) {
+      throw new FiscalValidationError('Falta documento o ambiente de conciliación');
+    }
+    if (dto.envioDteXml != null) return this.execute(dto);
+    const data = await verifySignedNote(dto.signedDteXml, dto.folio, dto.tipoDte, dto.environment);
+    const { token } = await this.authenticateSii.execute({ tenantId: dto.tenantId, environment: dto.environment });
+    return this.gateway.queryDteStatus({ ...data, token, env: dto.environment });
   }
 
   public async execute(dto: QueryDteStatusDto): Promise<SiiDteStatusResult> {

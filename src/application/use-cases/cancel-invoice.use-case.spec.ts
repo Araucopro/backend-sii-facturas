@@ -13,7 +13,8 @@ import { SiiConnectionError } from '../../domain/sii/errors/sii-domain.error.js'
 import type { SiiGateway } from '../../domain/sii/ports/sii-gateway.port.js';
 import type { CancellationRecord, CancellationRepository } from '../../domain/dte/ports/cancellation.repository.js';
 import type { TransmissionRepository } from '../../domain/dte/ports/invoice.repository.js';
-import { RecoverExemptCancellationUseCase } from './recover-exempt-cancellation.use-case.js';
+import { RecoverTransmissionUseCase } from './recover-transmission.use-case.js';
+import { xmlHashes } from '../transmission-context.js';
 import { TransmitPersistedInvoice } from './transmit-persisted-invoice.js';
 import { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
 import { createEphemeralCertificate } from '../../infrastructure/crypto/test-cert-helper.js';
@@ -299,12 +300,14 @@ async function interruptedExemptNote() {
   const rawResponse = '<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">' +
     '<SII:RESP_HDR><SII:ESTADO>0</SII:ESTADO></SII:RESP_HDR>' +
     '<SII:RESP_BODY><RECIBIDO>NO</RECIBIDO><ESTADO>FAU</ESTADO></SII:RESP_BODY></SII:RESPUESTA>';
-  const diagnostic = { execute: vi.fn().mockResolvedValue({
+  const diagnostic = { executeForRecovery: vi.fn().mockResolvedValue({
     ESTADO: 'FAU', RECIBIDO: 'NO', TRACKID: null, RESP_HDR: 'ok', RESP_BODY: 'ok', rawResponse
   }) };
   const input = { tenantId, folio: 9, originalFolio: 7, originalTrackId: '0000012345',
-    idempotencyKey: 'nc-1', updatedAt, historyChecked: true, expectedTotal: 9000,
-    sha256: crypto.createHash('sha256').update(saved.signedDteXml!, 'latin1').digest('hex') } as const;
+    idempotencyKey: 'nc-1', updatedAt, expectedTotal: 9000, environment, tipoDte: 61,
+    attemptId: null, hashes: xmlHashes(saved),
+    authorization: { action: 'TRANSMIT_ONCE', operator: 'test', historyCheckedAt: new Date(),
+      historyHasNoUpload: true, previousWorkerStopped: true } } as const;
   const stages: string[] = [];
   let owner: string | undefined;
   let envelope: string | undefined;
@@ -319,13 +322,30 @@ async function interruptedExemptNote() {
     expect(envioDteXml).toBe(envelope);
     return { trackId: '0000099999', rawResponse: '<STATUS>0</STATUS>' };
   });
-  const recover = new RecoverExemptCancellationUseCase(invoices, cancellations, diagnostic,
+  const recover = new RecoverTransmissionUseCase(Object.assign(invoices, { reconcile: vi.fn() }), cancellations, diagnostic,
     new TransmitPersistedInvoice(invoices, certs, new CreateEnvioDteUseCase(certs),
-      new SubmitEnvioDteUseCase(auth, gateway)));
+      new SubmitEnvioDteUseCase(auth, gateway)), 90000);
   return { ...ctx, recover, input, diagnostic, saved, stages, rawResponse };
 }
 
 describe('Recuperación controlada de la nota exenta', () => {
+  it('FAU sin autorización registra la conciliación y mantiene bloqueada la transmisión', async () => {
+    const { recover, input, send, stages } = await interruptedExemptNote();
+    expect((await recover.execute({ ...input, authorization: undefined })).outcome).toBe('NOT_RECEIVED');
+    expect(stages).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('recupera el Track ID con DOK y conserva bloqueado el POST aun con autorización', async () => {
+    const { recover, input, send, stages, diagnostic, rawResponse } = await interruptedExemptNote();
+    diagnostic.executeForRecovery.mockResolvedValueOnce({
+      ESTADO: 'DOK', RECIBIDO: 'SI', TRACKID: '00123', RESP_HDR: 'ok', RESP_BODY: 'ok',
+      rawResponse: rawResponse.replace('>NO<', '>SI<').replace('>FAU</ESTADO>', '>DOK</ESTADO><TRACKID>00123</TRACKID>')
+    });
+    expect(await recover.execute(input)).toMatchObject({ outcome: 'TRACK_RECOVERED', trackId: '00123' });
+    expect(stages).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
   it('dos operadores solo pueden transmitir una vez y conservan los bytes y el folio', async () => {
     const { recover, input, stages, send, allocate, invoices } = await interruptedExemptNote();
     const results = await Promise.allSettled([recover.execute(input), recover.execute(input)]);
@@ -334,22 +354,22 @@ describe('Recuperación controlada de la nota exenta', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(allocate).not.toHaveBeenCalled();
     expect(invoices.transition).toHaveBeenLastCalledWith(expect.anything(), expect.any(String),
-      { stage: 'SUBMITTED', trackId: '0000099999', rawResponse: '<STATUS>0</STATUS>' });
+      expect.objectContaining({ stage: 'SUBMITTED', trackId: '0000099999', rawResponse: '<STATUS>0</STATUS>' }));
     const result = results.find(x => x.status === 'fulfilled')!.value;
-    expect(crypto.createHash('sha256').update(result.invoice.signedDteXml!, 'latin1').digest('hex')).toBe(input.sha256);
+    expect(crypto.createHash('sha256').update(result.invoice.signedDteXml!, 'latin1').digest('hex')).toBe(input.hashes.signedDteXml);
   });
 
   it('bloquea inconsistencias locales y respuestas ambiguas o con Track ID', async () => {
     const { recover, input, send, stages, diagnostic, rawResponse } = await interruptedExemptNote();
-    for (const change of [{ sha256: 'otro' }, { updatedAt: new Date(0) }, { expectedTotal: 1 },
+    for (const change of [{ hashes: { signedDteXml: 'otro' } }, { updatedAt: new Date(0) }, { expectedTotal: 1 },
       { idempotencyKey: 'otra' }, { originalTrackId: 'otro' }]) {
       await expect(recover.execute({ ...input, ...change })).rejects.toThrow();
     }
-    expect(diagnostic.execute).not.toHaveBeenCalled();
+    expect(diagnostic.executeForRecovery).not.toHaveBeenCalled();
     for (const change of [{ ESTADO: 'DOK' }, { RECIBIDO: 'SI' }, { TRACKID: '123' },
       { rawResponse: rawResponse.replace('>0<', '>2<') },
       { rawResponse: rawResponse.replace('<RECIBIDO>', '<TRACKID>9</TRACKID><RECIBIDO>') }]) {
-      diagnostic.execute.mockResolvedValueOnce({ ESTADO: 'FAU', RECIBIDO: 'NO', TRACKID: null,
+      diagnostic.executeForRecovery.mockResolvedValueOnce({ ESTADO: 'FAU', RECIBIDO: 'NO', TRACKID: null,
         RESP_HDR: 'ok', RESP_BODY: 'ok', rawResponse, ...change });
       await expect(recover.execute(input)).rejects.toThrow('Consulta previa');
     }
@@ -361,7 +381,7 @@ describe('Recuperación controlada de la nota exenta', () => {
     const { recover, input, auth, stages, send, uc, request } = await interruptedExemptNote();
     vi.mocked(auth.execute).mockRejectedValueOnce(new Error('sin sesión'));
     await expect(recover.execute(input)).rejects.toThrow('sin sesión');
-    expect(stages).toEqual(['PREPARING', 'READY']);
+    expect(stages).toEqual(['PREPARING', 'READY', 'FAILED']);
     expect((await uc.execute(request)).isDuplicate).toBe(true);
     expect(send).not.toHaveBeenCalled();
   });
