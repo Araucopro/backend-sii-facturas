@@ -124,7 +124,7 @@ export class RecoverTransmissionUseCase {
     const record = await this.cancellations.find({ tenantId, environment, tipoDte: ref.tpoDocRef, folio: ref.folioRef });
     const doc = child(create(inv.signedDteXml!).root(), 'Documento');
     const refs = doc?.filter(n => isNamed(n, 'Referencia')) ?? [];
-    if (!original || original.estado !== InvoiceStatus.ACCEPTED || original.trackId !== r.originalTrackId ||
+    if (!original || !original.isAccepted || original.trackId !== r.originalTrackId ||
         original.tenantId !== tenantId || original.folio !== ref.folioRef || original.tipoDte.code !== ref.tpoDocRef ||
         (original.environment && original.environment !== environment) ||
         !cafKeyPattern(environment).test(original.signedDteXml ?? '') || readCancellationDate(original) !== ref.fchRef ||

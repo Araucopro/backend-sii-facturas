@@ -161,12 +161,29 @@ export class MongoInvoiceRepository implements TransmissionRepository {
     }
 
     // Una consulta tardía no debe devolver una anulación ya resuelta al estado pendiente.
-    if (invoice.tipoDte.isNote()) {
+    if (invoice.estado === InvoiceStatus.ACCEPTED_WITH_REPAIRS) {
+      if (!invoice.trackId || !invoice.folio) throw new FiscalValidationError('La conciliación requiere folio y Track ID');
+      const result = await this.invoiceModel.updateOne({
+        tenantId: invoice.tenantId, environment: invoice.environment ?? null,
+        tipoDte: invoice.tipoDte.code, folio: invoice.folio, trackId: invoice.trackId,
+        signedDteXml: invoice.signedDteXml, envioDteXml: invoice.envioDteXml, tedXml: invoice.tedXml,
+        estado: { $in: [InvoiceStatus.UNKNOWN, InvoiceStatus.SUBMITTED,
+          InvoiceStatus.ACCEPTED, InvoiceStatus.ACCEPTED_WITH_REPAIRS] }
+      }, {
+        $set: { estado: invoice.estado }, $unset: { glosaRechazo: 1 },
+        $addToSet: { observaciones: { $each: data.observaciones ?? [] } }
+      }, { writeConcern: { w: 'majority', j: true } });
+      if (result.matchedCount !== 1) throw new FiscalValidationError('Cambió el estado fiscal o el Track ID');
+      return;
+    }
+    if (invoice.tipoDte.isNote() || invoice.trackId) {
       await this.invoiceModel.updateOne({
         tenantId: invoice.tenantId, environment: invoice.environment,
         tipoDte: invoice.tipoDte.code, folio: invoice.folio, idempotencyKey: invoice.idempotencyKey,
         trackId: invoice.trackId,
-        estado: { $nin: [InvoiceStatus.ACCEPTED, InvoiceStatus.REJECTED] }
+        estado: { $nin: invoice.tipoDte.isNote()
+          ? [InvoiceStatus.ACCEPTED, InvoiceStatus.REJECTED, InvoiceStatus.ACCEPTED_WITH_REPAIRS]
+          : [InvoiceStatus.ACCEPTED_WITH_REPAIRS] }
       }, { $set: { estado: data.estado, glosaRechazo: data.glosaRechazo, observaciones: data.observaciones } });
       return;
     }

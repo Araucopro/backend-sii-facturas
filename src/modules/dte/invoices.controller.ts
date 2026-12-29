@@ -346,6 +346,7 @@ export class InvoicesController {
       trackId: invoice.trackId,
       estado: invoice.estado,
       siiStatus,
+      observaciones: invoice.observaciones ? [...invoice.observaciones] : undefined,
       glosa: statusQueryError ? glosa : (glosa ?? invoice.glosaRechazo),
       rawResponse,
       statusQueryError

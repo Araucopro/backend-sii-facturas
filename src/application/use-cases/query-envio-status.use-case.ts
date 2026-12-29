@@ -80,6 +80,11 @@ export class QueryEnvioStatusUseCase {
     // 3. Actualizar estado de las facturas si fueron provistas
     if (dto.invoices) {
       for (const inv of dto.invoices) {
+        if (inv.estado === InvoiceStatus.ACCEPTED_WITH_REPAIRS && statusResult.status !== 'RLV') continue;
+        if (statusResult.status === 'RLV' && inv.estado !== InvoiceStatus.REJECTED) {
+          inv.markAcceptedWithRepairs(statusResult.detalle);
+          continue;
+        }
         if (inv.tipoDte.isNote() &&
             (inv.estado === InvoiceStatus.ACCEPTED || inv.estado === InvoiceStatus.REJECTED)) {
           continue;

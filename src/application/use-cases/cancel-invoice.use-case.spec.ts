@@ -150,6 +150,20 @@ async function acceptedCredit(tipo: 33 | 34 = 33, mixed = false) {
 }
 
 describe('DTE 56 de anulación total en certificación', () => {
+  it('concilia un 56 con reparos y conserva el efecto comercial al repetir las consultas', async () => {
+    const { uc, syncDebit, query, send, docs, request, debitRequest } = await acceptedCredit();
+    await uc.execute(debitRequest);
+    query.mockResolvedValue({ status: 'RLV', detalle: ['DTE-1-650 — Plazo excedido'] });
+    await syncDebit();
+    await syncDebit();
+    query.mockResolvedValue({ status: 'UNKNOWN' });
+    await syncDebit();
+    expect(docs.get('nd-1')!.observaciones).toEqual(['DTE-1-650 — Plazo excedido']);
+    expect(await uc.execute(debitRequest)).toMatchObject({ isDuplicate: true, estadoAnulacion: 'CANCELLED',
+      requiereRevision: false, notaDebito: { estado: 'ACCEPTED_WITH_REPAIRS' } });
+    expect(await uc.status(request)).toMatchObject({ estadoComercialFactura: 'ACTIVE', estadoAnulacion: 'REVERSED' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
   it.each([
     { tipo: 33, mixed: false, total: 10710 },
     { tipo: 34, mixed: false, total: 9000 },

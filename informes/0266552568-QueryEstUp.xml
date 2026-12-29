@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ <soapenv:Body>
+  <ns1:getEstUpResponse soapenv:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:ns1="http://DefaultNamespace">
+   <ns1:getEstUpReturn xsi:type="xsd:string">&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;&#xd;
+&lt;SII:RESPUESTA xmlns:SII=&quot;http://www.sii.cl/XMLSchema&quot;&gt;&#xd;
+    &lt;SII:RESP_BODY&gt;&#xd;
+        &lt;TIPO_DOCTO&gt;56&lt;/TIPO_DOCTO&gt;&#xd;
+        &lt;INFORMADOS&gt;1&lt;/INFORMADOS&gt;&#xd;
+        &lt;ACEPTADOS&gt;0&lt;/ACEPTADOS&gt;&#xd;
+        &lt;RECHAZADOS&gt;0&lt;/RECHAZADOS&gt;&#xd;
+        &lt;REPAROS&gt;1&lt;/REPAROS&gt;&#xd;
+    &lt;/SII:RESP_BODY&gt;&#xd;
+    &lt;SII:RESP_HDR&gt;&#xd;
+        &lt;TRACKID&gt;0266552568&lt;/TRACKID&gt;&#xd;
+        &lt;ESTADO&gt;EPR&lt;/ESTADO&gt;&#xd;
+        &lt;GLOSA&gt;Envio Procesado&lt;/GLOSA&gt;&#xd;
+        &lt;NUM_ATENCION&gt;972057   ( 2026/12/28 18:30:15)&lt;/NUM_ATENCION&gt;&#xd;
+    &lt;/SII:RESP_HDR&gt;&#xd;
+&lt;/SII:RESPUESTA&gt;&#xd;
+</ns1:getEstUpReturn>
+  </ns1:getEstUpResponse>
+ </soapenv:Body>
+</soapenv:Envelope>

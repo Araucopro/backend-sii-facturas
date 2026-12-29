@@ -215,28 +215,45 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
       'UNKNOWN'
     ).toUpperCase();
     let glosa = extractXmlTagValue(responseText, 'GLOSA');
-    const acceptedCount = Number(extractXmlTagValue(responseText, 'ACEPTADOS'));
-    const rejectedCount = Number(
-      extractXmlTagValue(responseText, 'RECHAZADOS') ??
-        extractXmlTagValue(responseText, 'NUM_DOC_RECHAZADOS')
-    );
-    const hasAcceptedDocuments =
-      Number.isFinite(acceptedCount) && acceptedCount > 0;
-    const hasRejectedDocuments =
-      Number.isFinite(rejectedCount) && rejectedCount > 0;
+    const named = (name: string) => ({ node }: XMLBuilder) =>
+      'localName' in node && node.localName === name;
+    const inner = create(responseText).root().find(named('getEstUpReturn'), false, true)?.node.textContent?.trim();
+    const root = inner && !/<!DOCTYPE/i.test(inner) ? create(inner).root() : undefined;
+    const tracks = root?.filter(named('TRACKID'), false, true) ?? [];
+    if (tracks.length && (tracks.length !== 1 ||
+        tracks[0].node.textContent?.trim().replace(/^0+/, '') !== params.trackId.replace(/^0+/, ''))) {
+      throw new SiiInvalidResponseError('El Track ID de QueryEstUp no coincide con el solicitado');
+    }
+    const bodies = root?.filter(named('RESP_BODY'), false, true) ?? [];
+    const body = bodies[0];
+    const count = (tag: string): number | undefined => {
+      const matches = body?.filter(named(tag)) ?? [];
+      if (!matches.length) return undefined;
+      const value = matches[0].node.textContent?.trim() ?? '';
+      return matches.length === 1 && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : NaN;
+    };
+    const accepted = count('ACEPTADOS');
+    const rejected = count('RECHAZADOS') ?? count('NUM_DOC_RECHAZADOS');
+    const repairs = count('REPAROS');
+    const informed = count('INFORMADOS');
+    const categories = [accepted ?? 0, rejected ?? 0, repairs ?? 0];
+    const mixed = categories.filter(n => n > 0).length > 1;
+    const inconsistent = bodies.length > 1 || categories.some(Number.isNaN) ||
+      (informed !== undefined && categories.reduce((a, b) => a + b, 0) !== informed);
 
     let status: SiiSendStatusEnum;
     const hasRejectionIndicator =
       (!!glosa && /rechaz/i.test(glosa)) || /RFR|RECH|RCH/i.test(rawEstado);
 
-    if (hasAcceptedDocuments && hasRejectedDocuments) {
+    if (mixed || inconsistent) {
       // El estado del envío no permite asignar un resultado agregado a cada DTE.
       status = 'UNKNOWN';
-    } else if (hasRejectedDocuments || hasRejectionIndicator) {
+    } else if ((rejected ?? 0) > 0 || hasRejectionIndicator) {
       status = 'RECH';
     } else if (rawEstado === 'EPR') {
       // EPR solo indica que el envío se procesó; no prueba que algún DTE se aceptara.
-      status = hasAcceptedDocuments ? 'EPR' : 'UNKNOWN';
+      status = (repairs ?? 0) > 0 && informed === repairs && accepted === 0 && rejected === 0
+        ? 'RLV' : (accepted ?? 0) > 0 ? 'EPR' : 'UNKNOWN';
     } else if (rawEstado === 'REC') {
       status = 'REC';
     } else {
@@ -251,6 +268,12 @@ export class SiiHttpGateway implements SiiGateway, SiiDteStatusGateway {
     return {
       status,
       glosa,
+      detalle: status === 'RLV' && informed === 1 ? body?.filter(named('REPARO'), false, true)
+        .map(entry => {
+          const code = entry.find(named('CODIGO'))?.node.textContent?.trim();
+          const description = entry.find(named('DESCRIPCION'))?.node.textContent?.trim();
+          return [code, description].filter(Boolean).join(' — ') || entry.node.textContent?.trim() || '';
+        }).filter(Boolean) : undefined,
       rawResponse: responseText
     };
   }

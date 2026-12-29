@@ -41,7 +41,7 @@ export interface SiiQueryStatusParams {
   trackId: string;
 }
 
-export type SiiSendStatusEnum = 'EPR' | 'REC' | 'RECH' | 'UNKNOWN';
+export type SiiSendStatusEnum = 'EPR' | 'RLV' | 'REC' | 'RECH' | 'UNKNOWN';
 
 export interface SiiSendStatusResult {
   status: SiiSendStatusEnum;

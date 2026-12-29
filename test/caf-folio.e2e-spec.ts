@@ -449,6 +449,20 @@ describe('CAFs y emisión de DTE (E2E con MongoDB)', () => {
     expect(pdf.body.length).toBeGreaterThan(0);
   });
 
+  it('conserva aceptación y detalles del reparo al consultar de nuevo el estado', async () => {
+    const tenantId = nextTenantId('reparos');
+    await setupIssuerAndCertificate(tenantId);
+    await importCaf(tenantId, createCafXml(1, 1)).expect(201);
+    await issueInvoiceValidated(tenantId, 'e2e-reparo');
+    const gateway = app.get<SiiGateway>(SII_GATEWAY_TOKEN);
+    const status = () => request(server()).get('/invoices/1/status?tipoDte=33').set('x-tenant-id', tenantId);
+    vi.mocked(gateway.querySendStatus).mockResolvedValueOnce({ status: 'RLV', detalle: ['DTE-1-650 — Plazo excedido'] });
+    expect((await status().expect(200)).body.estado).toBe('ACCEPTED_WITH_REPAIRS');
+    vi.mocked(gateway.querySendStatus).mockResolvedValueOnce({ status: 'UNKNOWN' });
+    expect((await status().expect(200)).body).toMatchObject({ estado: 'ACCEPTED_WITH_REPAIRS',
+      observaciones: ['DTE-1-650 — Plazo excedido'] });
+  });
+
   it('bloquea el POST duplicado y recupera una factura histórica una sola vez bajo concurrencia', async () => {
     const tenantId = nextTenantId('resolucion-reintento');
     const idempotencyKey = 'e2e-resolucion-reintento';

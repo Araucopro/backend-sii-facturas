@@ -34,9 +34,12 @@ export class InvoiceStatusResponseDto {
   })
   estado!: InvoiceStatus;
 
+  @ApiPropertyOptional({ type: [String], description: 'Detalles disponibles del reparo fiscal' })
+  observaciones?: string[];
+
   @ApiPropertyOptional({
     description:
-      'Código de estado retornado por la consulta en línea al SII (EPR, REC, RECH, UNKNOWN)',
+      'Resultado interpretado de la consulta al SII. RLV indica aceptación con reparos según los contadores del envío.',
     example: 'EPR'
   })
   siiStatus?: string;

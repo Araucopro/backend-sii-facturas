@@ -67,7 +67,7 @@ export class CancelInvoiceUseCase {
         !cafKeyPattern(environment).test(original.signedDteXml ?? '')) {
       throw new CancellationNotFoundError('Documento original no encontrado en este ambiente');
     }
-    if (original.estado !== InvoiceStatus.ACCEPTED) {
+    if (!original.isAccepted) {
       throw new CancellationConflictError('Se requiere una factura o nota de crédito aceptada por el SII');
     }
     const { source, fchRef } = tipoDte === 61
@@ -136,14 +136,14 @@ export class CancelInvoiceUseCase {
   private async describe(record: CancellationRecord, note: Invoice | null, source: Invoice) {
     const debitRequest = record.tipoDte === 61;
     const credit = debitRequest ? source : note;
-    const debitRecord = debitRequest ? record : credit?.folio && credit.estado === InvoiceStatus.ACCEPTED
+    const debitRecord = debitRequest ? record : credit?.folio && credit.isAccepted
       ? await this.cancellations.find({
           tenantId: record.tenantId, environment: record.environment, tipoDte: 61, folio: credit.folio
         }) : null;
     const debit = debitRequest ? note : debitRecord ? await this.relatedNote(debitRecord) : null;
-    const reversed = debit?.estado === InvoiceStatus.ACCEPTED;
+    const reversed = debit?.isAccepted === true;
     const estadoAnulacion = !debitRequest && reversed ? 'REVERSED'
-      : note?.estado === InvoiceStatus.ACCEPTED ? 'CANCELLED'
+      : note?.isAccepted ? 'CANCELLED'
       : note?.estado === InvoiceStatus.REJECTED ? 'REJECTED' : 'PENDING';
     const summary = (doc: Invoice | null, tipoDte: number, fallback?: number) => ({
       tipoDte, folio: doc?.folio ?? fallback, estado: doc?.estado, trackId: doc?.trackId
@@ -153,7 +153,7 @@ export class CancelInvoiceUseCase {
       environment: record.environment,
       original: { tipoDte: record.tipoDte, folio: record.folio },
       estadoAnulacion,
-      estadoComercialFactura: credit?.estado === InvoiceStatus.ACCEPTED && !reversed ? 'CANCELLED' : 'ACTIVE',
+      estadoComercialFactura: credit?.isAccepted && !reversed ? 'CANCELLED' : 'ACTIVE',
       factura: debitRequest
         ? { tipoDte: source.referencia?.tpoDocRef, folio: source.referencia?.folioRef }
         : { tipoDte: record.tipoDte, folio: record.folio },

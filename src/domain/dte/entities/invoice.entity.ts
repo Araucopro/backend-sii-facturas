@@ -15,6 +15,7 @@ export enum InvoiceStatus {
   PERSISTED = 'PERSISTED',
   SUBMITTED = 'SUBMITTED',
   ACCEPTED = 'ACCEPTED',
+  ACCEPTED_WITH_REPAIRS = 'ACCEPTED_WITH_REPAIRS',
   REJECTED = 'REJECTED',
   OBSERVED = 'OBSERVED',
   UNKNOWN = 'UNKNOWN'
@@ -171,7 +172,7 @@ export class Invoice {
   ): Invoice {
     const tipo = original.tipoDte.code;
     if ((tipo !== 33 && tipo !== 34 && tipo !== 61) || !original.folio ||
-        original.estado !== InvoiceStatus.ACCEPTED) {
+        !original.isAccepted) {
       throw new FiscalValidationError('Solo se pueden anular documentos 33, 34 o 61 aceptados por el SII');
     }
     if (original.environment && original.environment !== environment) {
@@ -325,8 +326,22 @@ export class Invoice {
     this._estado = InvoiceStatus.SUBMITTED;
   }
 
+  public get isAccepted(): boolean {
+    const estado = this.estado;
+    return estado === InvoiceStatus.ACCEPTED || estado === InvoiceStatus.ACCEPTED_WITH_REPAIRS;
+  }
+
+  public markAcceptedWithRepairs(details: readonly string[] = []): void {
+    if (!this.isAccepted && this._estado !== InvoiceStatus.SUBMITTED && this._estado !== InvoiceStatus.UNKNOWN) {
+      throw new FiscalValidationError('El estado del documento impide registrar la aceptación con reparos');
+    }
+    this._estado = InvoiceStatus.ACCEPTED_WITH_REPAIRS;
+    this._glosaRechazo = undefined;
+    this._observaciones = [...new Set([...(this._observaciones ?? []), ...details])];
+  }
+
   public markAccepted(): void {
-    if (this._estado === InvoiceStatus.ACCEPTED) {
+    if (this.isAccepted) {
       return;
     }
     if (

@@ -158,9 +158,23 @@ describe('MongoInvoiceRepository', () => {
     await repository.save(restored!);
     expect(mockModel.updateOne).toHaveBeenCalledWith(expect.objectContaining({
       tenantId: source.tenantId, environment: 'CERTIFICATION', tipoDte: 56, folio: 10,
-      trackId: '0000056', idempotencyKey: 'nd', estado: { $nin: ['ACCEPTED', 'REJECTED'] }
+      trackId: '0000056', idempotencyKey: 'nd', estado: { $nin: ['ACCEPTED', 'REJECTED', 'ACCEPTED_WITH_REPAIRS'] }
     }), { $set: { estado: 'ACCEPTED', glosaRechazo: undefined, observaciones: [] } });
     expect(isolated.connection.readyState).toBe(0);
+  });
+
+  it('guarda reparos por Track ID sin reescribir los XML y conserva los detalles anteriores', async () => {
+    const invoice = createInvoice();
+    invoice.markSubmitted('002345');
+    invoice.markAcceptedWithRepairs(['DTE-1-650 — Plazo excedido']);
+    mockModel.updateOne = vi.fn().mockResolvedValue({ matchedCount: 1 });
+    await repository.save(invoice);
+    const [filter, update] = mockModel.updateOne.mock.calls[0];
+    expect(filter).toMatchObject({ trackId: '002345', folio: invoice.folio, signedDteXml: invoice.signedDteXml });
+    expect(update).toEqual({ $set: { estado: 'ACCEPTED_WITH_REPAIRS' }, $unset: { glosaRechazo: 1 },
+      $addToSet: { observaciones: { $each: ['DTE-1-650 — Plazo excedido'] } } });
+    mockModel.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+    await expect(repository.save(invoice)).rejects.toThrow('Track ID');
   });
 
   it('conserva la referencia del 61 y el ambiente al rehidratar la nota', async () => {

@@ -237,6 +237,23 @@ describe('SiiHttpGateway', () => {
     ).rejects.toThrow(SiiSubmissionError);
   });
 
+  it.each([
+    [1, 0, 0, 1, 'RLV'], [2, 1, 0, 1, 'UNKNOWN'], [2, 0, 1, 1, 'UNKNOWN'],
+    [1, 0, 0, 2, 'UNKNOWN'], [1, 0, 0, -1, 'UNKNOWN']
+  ])('interpreta informados=%s aceptados=%s rechazados=%s reparos=%s', async (n, a, r, p, status) => {
+    const body = '<RESPUESTA><RESP_HDR><ESTADO>EPR</ESTADO><TRACKID>0123</TRACKID></RESP_HDR>' +
+      `<RESP_BODY><INFORMADOS>${n}</INFORMADOS><ACEPTADOS>${a}</ACEPTADOS><RECHAZADOS>${r}</RECHAZADOS>` +
+      `<REPAROS>${p}</REPAROS><REPARO><CODIGO>DTE-1-650</CODIGO><DESCRIPCION>Plazo excedido</DESCRIPCION>` +
+      '</REPARO></RESP_BODY></RESPUESTA>';
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('<Envelope><Body><getEstUpReturn>' +
+      body.replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</getEstUpReturn></Body></Envelope>'));
+    const result = await new SiiHttpGateway().querySendStatus({
+      env: 'CERTIFICATION', token: 'test', rutCompany: Rut.of('76123456-0'), trackId: '123'
+    });
+    expect(result.status).toBe(status);
+    if (status === 'RLV') expect(result.detalle).toEqual(['DTE-1-650 — Plazo excedido']);
+  });
+
   it('debe clasificar como procesado aceptado si ACEPTADOS es mayor que cero', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(
