@@ -4,7 +4,11 @@ import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.err
 import { buildSiiKeyInfo, formatSiiSignatureValue } from './sii-signature-format.js';
 
 export class SiiSeedSigner {
-  public static sign(semilla: string, certificate: DigitalCertificate): string {
+  public static sign(
+    semilla: string,
+    certificate: DigitalCertificate,
+    options: { emptyUri?: boolean } = {}
+  ): string {
     const trimmedSeed = semilla ? semilla.trim() : '';
     if (!trimmedSeed) {
       throw new FiscalValidationError(
@@ -24,6 +28,7 @@ export class SiiSeedSigner {
 
     sig.addReference({
       xpath: `//*[local-name()='getToken']`,
+      isEmptyUri: options.emptyUri ?? false,
       transforms: [
         'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
         'http://www.w3.org/TR/2001/REC-xml-c14n-20010315'

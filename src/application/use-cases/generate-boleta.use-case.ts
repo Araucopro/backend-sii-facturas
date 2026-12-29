@@ -6,6 +6,8 @@ import type { CertificateRepository } from '../../domain/certificate/ports/certi
 import type { FolioRepository } from '../../domain/folio/ports/folio.repository.js';
 import { configuredCafEnvironment } from '../../domain/folio/caf-environment.js';
 import { resolveCaratulaResolucion } from '../../domain/sii/values/certification-caratula.js';
+import type { DigitalCertificate } from '../../domain/certificate/values/digital-certificate.vo.js';
+import type { SiiEnvironment } from '../../domain/sii/values/sii-domain.types.js';
 import { TedSigner } from '../../infrastructure/crypto/ted-signer.js';
 import { DteSigner } from '../../infrastructure/crypto/dte-signer.js';
 import { BoletaXmlRenderer } from '../../infrastructure/xml/boleta-xml-renderer.js';
@@ -19,10 +21,18 @@ export interface GenerateBoletaResult {
   envioBoletaXml: string;
 }
 
+export interface PreparedBoleta {
+  boleta: Boleta;
+  certificate: DigitalCertificate;
+  environment: SiiEnvironment;
+  fchResol: string;
+  nroResol: number;
+}
+
 /**
  * Genera y verifica en memoria una boleta y su sobre. No persiste ni transmite:
- * no debe exponerse por HTTP hasta contar con persistencia e idempotencia,
- * porque cada ejecución consume un folio.
+ * cada generación consume un folio, por lo que se expone solo mediante
+ * IssueBoletaUseCase, que aporta persistencia e idempotencia.
  */
 export class GenerateBoletaUseCase {
   constructor(
@@ -31,6 +41,10 @@ export class GenerateBoletaUseCase {
   ) {}
 
   public async execute(input: CreateBoletaProps): Promise<GenerateBoletaResult> {
+    return this.generate(await this.prepare(input));
+  }
+
+  public async prepare(input: CreateBoletaProps): Promise<PreparedBoleta> {
     // 1. Todo lo que puede rechazarse sin CAF se valida antes de reservar folio.
     const environment = input.environment ?? configuredCafEnvironment();
     const boleta = Boleta.create({ ...input, environment });
@@ -40,6 +54,11 @@ export class GenerateBoletaUseCase {
       throw new NoActiveCertificateError(boleta.tenantId);
     }
     certificate.validateValidity(boleta.tenantId);
+    return { boleta, certificate, environment, fchResol, nroResol };
+  }
+
+  public async generate(prepared: PreparedBoleta): Promise<GenerateBoletaResult> {
+    const { boleta, certificate, environment, fchResol, nroResol } = prepared;
 
     // 2. Reserva atómica del folio.
     const { folio, caf } = await this.folioRepository.allocateNextFolio(

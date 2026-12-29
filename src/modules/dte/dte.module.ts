@@ -37,20 +37,56 @@ import { IssueInvoiceUseCase } from '../../application/use-cases/issue-invoice.u
 import { GenerateDtePdfUseCase } from '../../application/use-cases/generate-dte-pdf.use-case.js';
 import { InvoicesController } from './invoices.controller.js';
 import { TenantsController } from './tenants.controller.js';
+import { ConfigService } from '@nestjs/config';
+import { BoletasController } from './boletas.controller.js';
+import { BoletaSchema } from '../../infrastructure/persistence/mongo/schemas/boleta.schema.js';
+import { MongoBoletaRepository } from '../../infrastructure/persistence/mongo/mongo-boleta.repository.js';
+import { BOLETA_REPOSITORY_TOKEN, type BoletaRepository } from '../../domain/dte/ports/boleta.repository.js';
+import { GenerateBoletaUseCase } from '../../application/use-cases/generate-boleta.use-case.js';
+import { IssueBoletaUseCase } from '../../application/use-cases/issue-boleta.use-case.js';
+import { QueryBoletaStatusUseCase } from '../../application/use-cases/query-boleta-status.use-case.js';
+import { SiiBoletaGateway } from '../../infrastructure/sii/sii-boleta.gateway.js';
+import { DteUploadTransport, siiTimeouts } from '../../infrastructure/sii/dte-upload-transport.js';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: 'Invoice', schema: InvoiceSchema },
       { name: 'InvoiceCancellation', schema: CancellationSchema },
-      { name: 'Issuer', schema: IssuerSchema }
+      { name: 'Issuer', schema: IssuerSchema },
+      { name: 'Boleta', schema: BoletaSchema }
     ]),
     CertificateModule,
     FolioModule,
     forwardRef(() => SiiModule)
   ],
-  controllers: [InvoicesController, TenantsController, CancellationsController],
+  controllers: [InvoicesController, TenantsController, CancellationsController, BoletasController],
   providers: [
+    { provide: BOLETA_REPOSITORY_TOKEN, useClass: MongoBoletaRepository },
+    {
+      provide: SiiBoletaGateway,
+      useFactory: (config?: ConfigService) => {
+        const { timeoutMs, limits } = siiTimeouts(key => config?.get(key));
+        return new SiiBoletaGateway(new DteUploadTransport(limits), fetch, timeoutMs);
+      },
+      inject: [{ token: ConfigService, optional: true }]
+    },
+    {
+      provide: IssueBoletaUseCase,
+      useFactory: (
+        boletas: BoletaRepository, certificates: CertificateRepository,
+        folios: FolioRepository, sii: SiiBoletaGateway
+      ) => new IssueBoletaUseCase(
+        boletas, certificates, new GenerateBoletaUseCase(folios, certificates), sii
+      ),
+      inject: [BOLETA_REPOSITORY_TOKEN, CERTIFICATE_REPOSITORY_TOKEN, FOLIO_REPOSITORY_TOKEN, SiiBoletaGateway]
+    },
+    {
+      provide: QueryBoletaStatusUseCase,
+      useFactory: (boletas: BoletaRepository, certificates: CertificateRepository, sii: SiiBoletaGateway) =>
+        new QueryBoletaStatusUseCase(boletas, certificates, sii),
+      inject: [BOLETA_REPOSITORY_TOKEN, CERTIFICATE_REPOSITORY_TOKEN, SiiBoletaGateway]
+    },
     {
       provide: CANCELLATION_REPOSITORY_TOKEN,
       useClass: MongoCancellationRepository

@@ -56,6 +56,8 @@ describe('NestJS Modules & Dependency Injection (M7)', () => {
       .useValue({})
       .overrideProvider(getModelToken('Issuer'))
       .useValue({})
+      .overrideProvider(getModelToken('Boleta'))
+      .useValue({})
       .compile();
   });
 
