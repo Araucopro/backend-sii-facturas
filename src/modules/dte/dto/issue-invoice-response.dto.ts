@@ -34,7 +34,7 @@ export class InvoiceTotalsResponseDto {
 }
 
 export class IssueInvoiceResponseDto {
-  @ApiProperty({ description: 'Tipo de factura emitida', enum: [33, 34] })
+  @ApiProperty({ description: 'Tipo de documento emitido', enum: [33, 34, 52] })
   tipoDte!: number;
 
   @ApiProperty({

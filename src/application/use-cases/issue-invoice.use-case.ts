@@ -20,6 +20,7 @@ import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.err
 import { TransmitPersistedInvoice } from './transmit-persisted-invoice.js';
 import { verifySignedNote } from '../../infrastructure/xml/signed-dte-query-data.js';
 import { TipoDte } from '../../domain/dte/values/dte-type.vo.js';
+import type { Despacho } from '../../domain/dte/values/despacho.js';
 import { configuredCafEnvironment } from '../../domain/folio/caf-environment.js';
 
 export interface IssueInvoiceDto {
@@ -33,6 +34,7 @@ export interface IssueInvoiceDto {
   idempotencyKey?: string;
   environment?: SiiEnvironment;
   validateXsd?: boolean;
+  despacho?: Despacho;
 }
 
 export interface IssueInvoiceResult {
@@ -64,8 +66,8 @@ export class IssueInvoiceUseCase {
 
     const env = dto.environment ?? configuredCafEnvironment();
     const tipoDte = TipoDte.of(dto.tipoDte ?? 33);
-    if (!tipoDte.isFacturaElectronica() && !tipoDte.isFacturaExenta()) {
-      throw new FiscalValidationError('La emisión de facturas admite únicamente DTE 33 y 34');
+    if (!tipoDte.isFacturaElectronica() && !tipoDte.isFacturaExenta() && !tipoDte.isGuiaDespacho()) {
+      throw new FiscalValidationError('La emisión admite únicamente DTE 33, 34 y 52');
     }
 
     // Validar la resolución antes de asignar folio. En certificación se usa
@@ -108,6 +110,7 @@ export class IssueInvoiceUseCase {
       receptor: dto.receptor,
       items: dto.items,
       tasaIva: dto.tasaIva,
+      despacho: dto.despacho,
       idempotencyKey: dto.idempotencyKey?.trim()
     });
 

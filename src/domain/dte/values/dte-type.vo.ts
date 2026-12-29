@@ -3,6 +3,8 @@ import { FiscalValidationError } from '../errors/fiscal-domain.error.js';
 export enum TipoDteEnum {
   FACTURA_ELECTRONICA = 33,
   FACTURA_EXENTA_ELECTRONICA = 34,
+  BOLETA_ELECTRONICA = 39,
+  BOLETA_EXENTA_ELECTRONICA = 41,
   GUIA_DESPACHO_ELECTRONICA = 52,
   NOTA_DEBITO_ELECTRONICA = 56,
   NOTA_CREDITO_ELECTRONICA = 61
@@ -27,6 +29,15 @@ export class TipoDte {
   public isNote(): boolean {
     return this.code === TipoDteEnum.NOTA_CREDITO_ELECTRONICA ||
       this.code === TipoDteEnum.NOTA_DEBITO_ELECTRONICA;
+  }
+
+  public isGuiaDespacho(): boolean {
+    return this.code === TipoDteEnum.GUIA_DESPACHO_ELECTRONICA;
+  }
+
+  public isBoleta(): boolean {
+    return this.code === TipoDteEnum.BOLETA_ELECTRONICA ||
+      this.code === TipoDteEnum.BOLETA_EXENTA_ELECTRONICA;
   }
 
   public canCancel(source?: number): boolean {

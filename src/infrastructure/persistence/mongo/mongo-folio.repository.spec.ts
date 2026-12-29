@@ -11,6 +11,8 @@ describe('MongoFolioRepository — aislamiento de CAF sin conexión a MongoDB', 
     { tipo: 61, ambiente: 'CERTIFICATION', idk: 100, otro: 300 },
     { tipo: 34, ambiente: 'CERTIFICATION', idk: 100, otro: 300 },
     { tipo: 33, ambiente: 'CERTIFICATION', idk: 100, otro: 300 },
+    { tipo: 39, ambiente: 'CERTIFICATION', idk: 100, otro: 300 },
+    { tipo: 41, ambiente: 'PRODUCTION', idk: 300, otro: 100 },
     { tipo: 34, ambiente: 'PRODUCTION', idk: 300, otro: 100 }
   ] as const)('filtra el incremento atómico y el diagnóstico para $tipo en $ambiente', async ({
     tipo, ambiente, idk, otro
@@ -33,9 +35,10 @@ describe('MongoFolioRepository — aislamiento de CAF sin conexión a MongoDB', 
     expect(`<IDK>${idk}</IDK>`).toMatch(filter.cafXml);
     expect(`<IDK>${otro}</IDK>`).not.toMatch(filter.cafXml);
     expect('<IDK>999</IDK>').not.toMatch(filter.cafXml);
-    if (tipo === 56 || tipo === 61) {
+    if (tipo === 56 || tipo === 61 || tipo === 39 || tipo === 41) {
+      const otroTipo = { 56: 61, 61: 56, 39: 41, 41: 39 }[tipo];
       expect(`<TD>${tipo}</TD>`).toMatch(filter.$and[0].cafXml);
-      expect(`<TD>${tipo === 56 ? 61 : 56}</TD>`).not.toMatch(filter.$and[0].cafXml);
+      expect(`<TD>${otroTipo}</TD>`).not.toMatch(filter.$and[0].cafXml);
     }
     expect(model.findOne.mock.calls[0][0]).toEqual({
       ...(filter.$and ? { $and: filter.$and } : {}),

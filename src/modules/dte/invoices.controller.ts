@@ -142,8 +142,8 @@ export class InvoicesController {
         esExento: item.esExento,
         descuentoPct: item.descuentoPct,
         descuentoMonto:
-          // En el 34, un monto cero del formulario no debe anular un porcentaje.
-          item.descuentoMonto !== undefined && !(dto.tipoDte === 34 && item.descuentoMonto === 0)
+          // Un monto cero del formulario no debe anular un porcentaje.
+          item.descuentoMonto !== undefined && item.descuentoMonto !== 0
             ? Money.fromDecimal(item.descuentoMonto, 'CLP')
             : undefined
       })
@@ -172,7 +172,16 @@ export class InvoicesController {
       tasaIva: dto.tasaIva,
       idempotencyKey,
       environment: env,
-      validateXsd: dto.validateXsd ?? true
+      validateXsd: dto.validateXsd ?? true,
+      ...(dto.indTraslado !== undefined || dto.tipoDespacho !== undefined || dto.transporte
+        ? {
+            despacho: {
+              indTraslado: dto.indTraslado!,
+              tipoDespacho: dto.tipoDespacho,
+              transporte: dto.transporte && { ...dto.transporte }
+            }
+          }
+        : {})
     });
 
     // 6. Configurar código de respuesta HTTP según idempotencia

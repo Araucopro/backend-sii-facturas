@@ -2,14 +2,27 @@ import crypto from 'node:crypto';
 import { formatSiiDate, formatSiiTimestamp } from '../xml/sii-timestamps.js';
 import { findNonLatin1CodePoint } from '../xml/xml-encoding.js';
 import { formatSiiBase64 } from './sii-signature-format.js';
-import { Invoice } from '../../domain/dte/entities/invoice.entity.js';
 import { Caf } from '../../domain/folio/entities/caf.entity.js';
 import { Ted } from '../../domain/dte/values/ted.vo.js';
 import { FiscalValidationError } from '../../domain/dte/errors/fiscal-domain.error.js';
 
+/** Datos del documento que se timbran; lo satisfacen facturas, notas y boletas. */
+export interface TedSource {
+  readonly folio?: number;
+  readonly tipoDte: { readonly code: number };
+  readonly fechaEmision: Date;
+  readonly emisor: { readonly rut: { toCanonical(): string } };
+  readonly receptor: {
+    readonly rut: { toCanonical(): string };
+    readonly razonSocial: string;
+  };
+  readonly items: ReadonlyArray<{ readonly nombre: string }>;
+  readonly totales: { getTotalClp(): number };
+}
+
 export class TedSigner {
   public static generateAndSign(
-    invoice: Invoice,
+    invoice: TedSource,
     caf: Caf,
     customTimestamp?: Date
   ): Ted {

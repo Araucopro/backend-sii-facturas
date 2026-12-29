@@ -193,6 +193,28 @@ describe('InvoicesController', () => {
       expect(result.totales).toBeDefined();
     });
 
+    it.each([33, 34])('no debe anular descuentoPct con descuentoMonto=0 en el DTE %i', async (tipoDte) => {
+      vi.mocked(issuerRepositoryMock.findByTenantId!).mockResolvedValue(sampleIssuer);
+      // Se corta en la emisión: solo interesa el ítem que construye el controlador.
+      vi.mocked(issueInvoiceUseCaseMock.execute!).mockRejectedValue(new Error('corte'));
+
+      await expect(controller.issueInvoice('tenant-1', undefined, {
+        tipoDte,
+        receptor: {
+          rut: '55666777-2', razonSocial: 'Cliente SpA', giro: 'Comercio',
+          direccion: 'Calle Falsa 123', comuna: 'Santiago'
+        },
+        items: [{
+          linea: 1, nombre: 'Item', cantidad: 2, precioUnitario: 10000,
+          descuentoPct: 10, descuentoMonto: 0, esExento: tipoDte === 34
+        }]
+      }, resMock as Response)).rejects.toThrow('corte');
+
+      const [item] = vi.mocked(issueInvoiceUseCaseMock.execute!).mock.calls[0][0].items;
+      expect(item.descuentoMonto.toClpInteger()).toBe(2000);
+      expect(item.getMontoItemClp()).toBe(18000);
+    });
+
     it('debe retornar HTTP 200 cuando el documento ya fue emitido por idempotencia', async () => {
       vi.mocked(issuerRepositoryMock.findByTenantId!).mockResolvedValue(
         sampleIssuer

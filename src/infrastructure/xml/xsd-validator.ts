@@ -66,6 +66,62 @@ export class XsdValidator {
     };
   }
 
+  /**
+   * Valida una boleta individual contra BOLETADefType. El paquete oficial no
+   * trae un esquema individual: este envoltorio solo declara el elemento DTE.
+   * La vista de validación nunca se persiste ni se usa para verificar firmas.
+   */
+  public static async validateBoleta(signedDteXml: string): Promise<XsdValidationResult> {
+    const view = XsdValidator.withoutProlog(signedDteXml)
+      .replace(/^<DTE(?![^>]*\sxmlns=)/, '<DTE xmlns="http://www.sii.cl/SiiDte"');
+    return XsdValidator.validateWithBoletaSchemas(view, {
+      fileName: 'BoletaIndividual.xsd',
+      contents:
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:SiiDte="http://www.sii.cl/SiiDte" ' +
+        'targetNamespace="http://www.sii.cl/SiiDte" elementFormDefault="qualified">' +
+        '<xs:include schemaLocation="EnvioBOLETA_v11.xsd"/>' +
+        '<xs:element name="DTE" type="SiiDte:BOLETADefType"/></xs:schema>'
+    });
+  }
+
+  public static async validateEnvioBoleta(xmlContent: string): Promise<XsdValidationResult> {
+    const view = XsdValidator.withoutProlog(xmlContent);
+    if (XsdValidator.getRootElementName(view) !== 'EnvioBOLETA') {
+      return { isValid: false, errors: ['El elemento raíz debe ser <EnvioBOLETA>.'] };
+    }
+    return XsdValidator.validateWithBoletaSchemas(view);
+  }
+
+  // Sin el prólogo ISO-8859-1, la cadena en memoria se valida como Unicode y
+  // los largos máximos cuentan caracteres, no bytes UTF-8.
+  private static withoutProlog(xml: string): string {
+    return xml.replace(/^\uFEFF?\s*(?:<\?xml\s[^?]*\?>\s*)?/, '');
+  }
+
+  private static async validateWithBoletaSchemas(
+    xmlContent: string,
+    wrapper?: { fileName: string; contents: string }
+  ): Promise<XsdValidationResult> {
+    const schemasDir = path.resolve(process.cwd(), 'docs/schemas-boleta');
+    const [envio, xmldsig] = ['EnvioBOLETA_v11.xsd', 'xmldsignature_v10.xsd'].map((fileName) => ({
+      fileName,
+      contents: fs.readFileSync(path.join(schemasDir, fileName), 'latin1')
+    }));
+    try {
+      const result = await validateXML({
+        xml: xmlContent,
+        schema: wrapper ?? envio,
+        preload: wrapper ? [envio, xmldsig] : [xmldsig]
+      });
+      return {
+        isValid: result.valid,
+        errors: result.errors.map((e) => e.rawMessage || e.message)
+      };
+    } catch (error) {
+      return { isValid: false, errors: [(error as Error).message] };
+    }
+  }
+
   private static getRootElementName(xmlContent: string): string | undefined {
     const xmlWithoutProlog = xmlContent.replace(
       /^\uFEFF?\s*(?:(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->)\s*)*/,

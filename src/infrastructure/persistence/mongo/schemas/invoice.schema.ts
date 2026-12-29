@@ -1,6 +1,7 @@
 import type { TransmissionAttempt, Reconciliation } from '../../../../domain/dte/values/transmission.js';
 import mongoose, { Schema, type Document, type Model, model } from 'mongoose';
 import type { CancellationReference } from '../../../../domain/dte/entities/invoice.entity.js';
+import type { Despacho } from '../../../../domain/dte/values/despacho.js';
 import type { SiiEnvironment } from '../../../../domain/sii/values/sii-domain.types.js';
 const { models } = mongoose;
 
@@ -53,6 +54,7 @@ export interface InvoiceTotalsSubdocument {
 export interface InvoiceDocument extends Document {
   environment?: SiiEnvironment;
   referencia?: CancellationReference;
+  despacho?: Despacho;
   tenantId: string;
   tipoDte: number;
   folio?: number;
@@ -110,6 +112,20 @@ export const InvoiceSchema = new Schema<InvoiceDocument>(
         fchRef: { type: String, required: true },
         codRef: { type: Number, enum: [1], required: true },
         razonRef: { type: String, required: true, maxlength: 90 }
+      }, { _id: false }),
+      required: false
+    },
+    despacho: {
+      type: new Schema({
+        indTraslado: { type: Number, required: true },
+        tipoDespacho: Number,
+        transporte: {
+          type: new Schema({
+            patente: String, rutTransportista: String, rutChofer: String, nombreChofer: String,
+            dirDestino: String, cmnaDestino: String, ciudadDestino: String
+          }, { _id: false }),
+          required: false
+        }
       }, { _id: false }),
       required: false
     },

@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<EnvioDTE xmlns="http://www.sii.cl/SiiDte" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sii.cl/SiiDte EnvioDTE_v10.xsd" version="1.0">
+<SetDTE ID="SetDoc">
+ <Caratula version="1.0">
+  <RutEmisor>76123456-0</RutEmisor>
+  <RutEnvia>11111111-1</RutEnvia>
+  <RutReceptor>60803000-K</RutReceptor>
+  <FchResol>2026-09-01</FchResol>
+  <NroResol>0</NroResol>
+  <TmstFirmaEnv>2026-12-29T17:52:58</TmstFirmaEnv>
+  <SubTotDTE>
+   <TpoDTE>52</TpoDTE>
+   <NroDTE>1</NroDTE>
+  </SubTotDTE>
+ </Caratula>
+<DTE version="1.0">
+  <Documento ID="F1T52">
+    <Encabezado>
+      <IdDoc>
+        <TipoDTE>52</TipoDTE>
+        <Folio>1</Folio>
+        <FchEmis>2026-12-29</FchEmis>
+        <TipoDespacho>2</TipoDespacho>
+        <IndTraslado>1</IndTraslado>
+      </IdDoc>
+      <Emisor>
+        <RUTEmisor>76123456-0</RUTEmisor>
+        <RznSoc>Emisor de Prueba SpA</RznSoc>
+        <GiroEmis>Comercio</GiroEmis>
+        <Acteco>471100</Acteco>
+        <DirOrigen>Calle 1</DirOrigen>
+        <CmnaOrigen>Santiago</CmnaOrigen>
+      </Emisor>
+      <Receptor>
+        <RUTRecep>55666777-2</RUTRecep>
+        <RznSocRecep>Cliente SpA</RznSocRecep>
+        <GiroRecep>Comercio</GiroRecep>
+        <DirRecep>Calle 2</DirRecep>
+        <CmnaRecep>Santiago</CmnaRecep>
+      </Receptor>
+      <Transporte>
+        <Patente>ABCD12</Patente>
+        <RUTTrans>11111111-1</RUTTrans>
+        <Chofer>
+          <RUTChofer>11111111-1</RUTChofer>
+          <NombreChofer>Chofer Prueba</NombreChofer>
+        </Chofer>
+        <DirDest>Bodega 3</DirDest>
+        <CmnaDest>Maipú</CmnaDest>
+      </Transporte>
+      <Totales>
+        <MntNeto>10000</MntNeto>
+        <TasaIVA>19</TasaIVA>
+        <IVA>1900</IVA>
+        <MntTotal>11900</MntTotal>
+      </Totales>
+    </Encabezado>
+    <Detalle>
+      <NroLinDet>1</NroLinDet>
+      <NmbItem>Producto</NmbItem>
+      <QtyItem>10</QtyItem>
+      <PrcItem>1000</PrcItem>
+      <MontoItem>10000</MontoItem>
+    </Detalle>
+    <TED version="1.0">
+<DD>
+<RE>76123456-0</RE>
+<TD>52</TD>
+<F>1</F>
+<FE>2026-12-29</FE>
+<RR>55666777-2</RR>
+<RSR>Cliente SpA</RSR>
+<MNT>11900</MNT>
+<IT1>Producto</IT1>
+<CAF version="1.0"><DA><RE>76123456-0</RE><RS>EMISOR SINTETICO</RS><TD>52</TD><RNG><D>1</D><H>100</H></RNG><FA>2026-12-01</FA><RSAPK><M>nO3gvGpINLLKDIyDSPvG2OaX1IVzIvqAqzStwCAxnIUic0CH6kk1u6U8h3kZQhKZ7uNFtPC++FCLrTXiI2tw1okUfDaJ/p0mMKPHjUUPeGqtP6OtLPE76prQsofjrJuDyBMfs9JebbDBJllC3dcWtxwveYwbV1sn8TdUfrPsM1M=</M><E>AQAB</E></RSAPK><IDK>100</IDK></DA><FRMA algoritmo="SHA1withRSA">U0lOVEVUSUNP</FRMA></CAF>
+<TSTED>2026-12-29T17:52:57</TSTED>
+</DD>
+<FRMT algoritmo="SHA1withRSA">
+lHR9Gxvhx9QTzSMYre84V5eU+m7PIV+PR1G3vUTSulkIj3CO17INSmRg9YY4oVrCsbNlmv9HG6xJ
+7IQwNBrIVRsuqNY+BTLJkBSmyYLbT8qy2wgMi+qUAWYZx9wM9Xiq12p+4n5J8QJOm6DnXcUa4WFM
+/8qYJuZAZPIt2q8PO04=
+</FRMT>
+</TED>
+    <TmstFirma>2026-12-29T17:52:58</TmstFirma>
+  </Documento>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
+<SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/><Reference URI="#F1T52"><Transforms><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>GCbXWytzfdF8fnbIjaxuiWjo1vA=</DigestValue></Reference></SignedInfo>
+<SignatureValue>
+E04oi529os4ZE4qU1318IsPXLcoqEQEk9HBgVjz6IWTj+Ux0HigTbTO9lqK499Cg7KL0hvFY8Fh0
+tE46ZzfoMOZ2iWhkk2y+NlMIRrhUc64sD3gDeFeg5J8qzKkRD/aN9+Gr7nJ8Iz61hjwbTRsALc6N
+BxQ4fgHg0CAvIUQK5Us=
+</SignatureValue>
+<KeyInfo>
+<KeyValue>
+<RSAKeyValue>
+<Modulus>
+uGQnNTlQl1+TSO6BdrbFf9/7ODDUFXsEekKzzAenFUVAVbfvvm6Y5NzTo3qcXUYfZLTJbsIgwip3
+PvF76EWHa0tWlSUNXi10jCwZDhgG0uCP0C9TVhbMlQo1YSC7dEKRBplpLcGZYBWQ2mjypKudR0Am
+BvHLZo4N+efKuOoc0HE=
+</Modulus>
+<Exponent>
+AQAB
+</Exponent>
+</RSAKeyValue>
+</KeyValue>
+<X509Data>
+<X509Certificate>
+MIIB4DCCAUmgAwIBAgIBATANBgkqhkiG9w0BAQsFADA2MScwJQYDVQQDEx5SZXByZXNlbnRhbnRl
+IExlZ2FsIDExMTExMTExLTExCzAJBgNVBAYTAkNMMB4XDTI2MTIyOTE5NTI1N1oXDTI3MTIyOTIw
+NTI1N1owNjEnMCUGA1UEAxMeUmVwcmVzZW50YW50ZSBMZWdhbCAxMTExMTExMS0xMQswCQYDVQQG
+EwJDTDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAuGQnNTlQl1+TSO6BdrbFf9/7ODDUFXsE
+ekKzzAenFUVAVbfvvm6Y5NzTo3qcXUYfZLTJbsIgwip3PvF76EWHa0tWlSUNXi10jCwZDhgG0uCP
+0C9TVhbMlQo1YSC7dEKRBplpLcGZYBWQ2mjypKudR0AmBvHLZo4N+efKuOoc0HECAwEAATANBgkq
+hkiG9w0BAQsFAAOBgQCF/JQS/ir+ygJBnUsK3mv6uY/NrsgkAWyWEaCMIZGbMOuhcxSfb7769mEY
+HLQnj81o9aOd3L3a0kfNmRjC3fnBdeZixph12VgoEEjilytWlfr8ynWVRICatcRrPBUvpRhwT+kW
+EYf0bHRJbY5ffHfpn4b8DZCSLvlLB8K2bBKLew==
+</X509Certificate>
+</X509Data>
+</KeyInfo>
+</Signature>
+</DTE>
+</SetDTE>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
+<SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/><Reference URI="#SetDoc"><Transforms><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>deWLe7/tGLJsnSLS0QxQBYcBdgI=</DigestValue></Reference></SignedInfo>
+<SignatureValue>
+tZQkKZzAoVPNC0jZ8HqlrBoGuVc4ozztMiMY1WFo51gBCJSEX2YZVUjvgfQlnAjcKqUQN3OaJHf5
+7y6HWX2bqz1VXMh8i0qUaJlKw7nTpTGqyMG+UJPhdbwdYYCsJd/LP+1Y+8L26T/cu+fjR3ljP7xf
+Cwjx1ue0YztP9VpAy1c=
+</SignatureValue>
+<KeyInfo>
+<KeyValue>
+<RSAKeyValue>
+<Modulus>
+uGQnNTlQl1+TSO6BdrbFf9/7ODDUFXsEekKzzAenFUVAVbfvvm6Y5NzTo3qcXUYfZLTJbsIgwip3
+PvF76EWHa0tWlSUNXi10jCwZDhgG0uCP0C9TVhbMlQo1YSC7dEKRBplpLcGZYBWQ2mjypKudR0Am
+BvHLZo4N+efKuOoc0HE=
+</Modulus>
+<Exponent>
+AQAB
+</Exponent>
+</RSAKeyValue>
+</KeyValue>
+<X509Data>
+<X509Certificate>
+MIIB4DCCAUmgAwIBAgIBATANBgkqhkiG9w0BAQsFADA2MScwJQYDVQQDEx5SZXByZXNlbnRhbnRl
+IExlZ2FsIDExMTExMTExLTExCzAJBgNVBAYTAkNMMB4XDTI2MTIyOTE5NTI1N1oXDTI3MTIyOTIw
+NTI1N1owNjEnMCUGA1UEAxMeUmVwcmVzZW50YW50ZSBMZWdhbCAxMTExMTExMS0xMQswCQYDVQQG
+EwJDTDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAuGQnNTlQl1+TSO6BdrbFf9/7ODDUFXsE
+ekKzzAenFUVAVbfvvm6Y5NzTo3qcXUYfZLTJbsIgwip3PvF76EWHa0tWlSUNXi10jCwZDhgG0uCP
+0C9TVhbMlQo1YSC7dEKRBplpLcGZYBWQ2mjypKudR0AmBvHLZo4N+efKuOoc0HECAwEAATANBgkq
+hkiG9w0BAQsFAAOBgQCF/JQS/ir+ygJBnUsK3mv6uY/NrsgkAWyWEaCMIZGbMOuhcxSfb7769mEY
+HLQnj81o9aOd3L3a0kfNmRjC3fnBdeZixph12VgoEEjilytWlfr8ynWVRICatcRrPBUvpRhwT+kW
+EYf0bHRJbY5ffHfpn4b8DZCSLvlLB8K2bBKLew==
+</X509Certificate>
+</X509Data>
+</KeyInfo>
+</Signature>
+</EnvioDTE>

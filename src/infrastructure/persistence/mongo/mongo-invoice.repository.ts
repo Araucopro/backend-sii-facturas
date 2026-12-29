@@ -297,6 +297,7 @@ export class MongoInvoiceRepository implements TransmissionRepository {
       tipoDte: invoice.tipoDte.code,
       environment: invoice.environment,
       referencia: invoice.referencia,
+      despacho: invoice.despacho,
       folio: invoice.folio,
       fechaEmision: invoice.fechaEmision,
       emisor: {
@@ -417,6 +418,19 @@ export class MongoInvoiceRepository implements TransmissionRepository {
         fchRef: doc.referencia.fchRef,
         codRef: doc.referencia.codRef,
         razonRef: doc.referencia.razonRef
+      },
+      despacho: doc.despacho && {
+        indTraslado: doc.despacho.indTraslado,
+        tipoDespacho: doc.despacho.tipoDespacho,
+        transporte: doc.despacho.transporte && {
+          patente: doc.despacho.transporte.patente,
+          rutTransportista: doc.despacho.transporte.rutTransportista,
+          rutChofer: doc.despacho.transporte.rutChofer,
+          nombreChofer: doc.despacho.transporte.nombreChofer,
+          dirDestino: doc.despacho.transporte.dirDestino,
+          cmnaDestino: doc.despacho.transporte.cmnaDestino,
+          ciudadDestino: doc.despacho.transporte.ciudadDestino
+        }
       },
       tipoDte: TipoDte.of(doc.tipoDte),
       folio: doc.folio,

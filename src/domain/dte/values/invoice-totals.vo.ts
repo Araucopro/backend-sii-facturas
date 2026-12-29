@@ -73,6 +73,13 @@ export class InvoiceTotals {
     if (!items.length) {
       throw new FiscalValidationError('Una factura debe contener al menos un ítem');
     }
+    if (tipoDte.isGuiaDespacho()) {
+      // La guía admite líneas sin precio y puede ser totalmente exenta.
+      const gravada = items.some((item) => !item.esExento && item.getMontoItemClp() > 0);
+      return InvoiceTotals.calculateFromItems(
+        items, gravada ? tasaIva ?? 19 : 0, items[0].precioUnitario.currency
+      );
+    }
     if (!tipoDte.isFacturaElectronica() && !tipoDte.isFacturaExenta()) {
       throw new FiscalValidationError('La emisión de facturas admite únicamente DTE 33 y 34');
     }

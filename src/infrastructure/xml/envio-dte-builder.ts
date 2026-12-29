@@ -21,6 +21,8 @@ export interface EnvioDteOptions {
   tipoDte?: number;
 }
 
+export type EnvioRootName = 'EnvioDTE' | 'EnvioBOLETA';
+
 export class EnvioDteBuilder {
   public static buildAndSign(
     signedDteXmls: string[],
@@ -58,18 +60,7 @@ export class EnvioDteBuilder {
     const tipoDte = options.tipoDte ?? 33;
     const nroDte = signedDteXmls.length;
 
-    // El prólogo queda fuera del fragmento. Las etiquetas y el contenido del
-    // DTE se copian literalmente antes de firmar SetDTE.
-    const dteFragments = signedDteXmls.map((xml) => {
-      const fragment = xml.replace(/^\uFEFF?\s*(?:<\?xml\s[^?]*\?>\s*)?/, '').trimEnd();
-      const [root, ...otherDtes] = findXmlFragments(fragment, 'DTE');
-      if (root?.start !== 0 || root.end !== fragment.length || otherDtes.length) {
-        throw new FiscalValidationError(
-          'El XML firmado debe tener un nodo raíz DTE para integrarse en EnvioDTE'
-        );
-      }
-      return fragment;
-    });
+    const dteFragments = EnvioDteBuilder.extractDteFragments(signedDteXmls);
 
     // 2. Construir árbol XML preliminar de EnvioDTE respetando saltos e indentación del estándar SII
     const unsignedEnvioXml =
@@ -91,10 +82,37 @@ export class EnvioDteBuilder {
       `\n</SetDTE>\n` +
       `</EnvioDTE>`;
 
+    return EnvioDteBuilder.signSet(
+      unsignedEnvioXml, 'EnvioDTE', dteFragments, certificate, options.tmstFirmaEnv
+    );
+  }
+
+  // El prólogo queda fuera del fragmento. Las etiquetas y el contenido del
+  // DTE se copian literalmente antes de firmar SetDTE.
+  public static extractDteFragments(signedDteXmls: readonly string[]): string[] {
+    return signedDteXmls.map((xml) => {
+      const fragment = xml.replace(/^\uFEFF?\s*(?:<\?xml\s[^?]*\?>\s*)?/, '').trimEnd();
+      const [root, ...otherDtes] = findXmlFragments(fragment, 'DTE');
+      if (root?.start !== 0 || root.end !== fragment.length || otherDtes.length) {
+        throw new FiscalValidationError(
+          'El XML firmado debe tener un nodo raíz DTE para integrarse en EnvioDTE'
+        );
+      }
+      return fragment;
+    });
+  }
+
+  public static signSet(
+    unsignedEnvioXml: string,
+    rootName: EnvioRootName,
+    dteFragments: readonly string[],
+    certificate: DigitalCertificate,
+    customTimestamp?: Date
+  ): string {
     const nonLatin1CodePoint = findNonLatin1CodePoint(unsignedEnvioXml);
     if (nonLatin1CodePoint !== undefined) {
       throw new FiscalValidationError(
-        `El EnvioDTE contiene U+${formatUnicodeCodePoint(nonLatin1CodePoint)}, no representable en ISO-8859-1`
+        `El ${rootName} contiene U+${formatUnicodeCodePoint(nonLatin1CodePoint)}, no representable en ISO-8859-1`
       );
     }
 
@@ -120,7 +138,7 @@ export class EnvioDteBuilder {
       tsted: readSiiTimestamp(xml, 'TSTED'),
       tmstFirma: readSiiTimestamp(xml, 'TmstFirma')
     }));
-    const tmstFirmaEnv = formatSiiTimestamp(options.tmstFirmaEnv ?? new Date());
+    const tmstFirmaEnv = formatSiiTimestamp(customTimestamp ?? new Date());
     for (const { tsted, tmstFirma } of documentTimestamps) {
       if (tsted > tmstFirma || tmstFirma > tmstFirmaEnv) {
         throw new FiscalValidationError('El envío requiere TSTED <= TmstFirma <= TmstFirmaEnv');
@@ -140,18 +158,18 @@ export class EnvioDteBuilder {
     // Insertar solo la firma exterior y conservar SetDTE con los DTE ya firmados.
     const signature = formatSiiSignature(sig.getSignatureXml());
     const signedXml = xmlToSign.replace(
-      /<\/SetDTE>(?=\s*<\/EnvioDTE>)/,
+      new RegExp(`</SetDTE>(?=\\s*</${rootName}>)`),
       () => `</SetDTE>\n${signature}`
     );
     return `<?xml version="1.0" encoding="ISO-8859-1"?>\n${signedXml}`;
   }
 
-  public static verify(envioDteXml: string): boolean {
+  public static verify(envioDteXml: string, rootName: EnvioRootName = 'EnvioDTE'): boolean {
     try {
       const [set, signature, ...remaining] = findXmlFragments(
-        envioDteXml, 'EnvioDTE/SetDTE', 'EnvioDTE/Signature'
+        envioDteXml, `${rootName}/SetDTE`, `${rootName}/Signature`
       );
-      if (set?.path !== 'EnvioDTE/SetDTE' || signature?.path !== 'EnvioDTE/Signature' || remaining.length) {
+      if (set?.path !== `${rootName}/SetDTE` || signature?.path !== `${rootName}/Signature` || remaining.length) {
         return false;
       }
       const setId = readXmlAttribute(set.openingTag, 'ID');
@@ -171,14 +189,18 @@ export class EnvioDteBuilder {
     }
   }
 
-  public static validateSignatures(envioDteXml: string, referenceIds: readonly string[]): void {
+  public static validateSignatures(
+    envioDteXml: string,
+    referenceIds: readonly string[],
+    rootName: EnvioRootName = 'EnvioDTE'
+  ): void {
     const expectedIds = new Set(referenceIds);
     if (expectedIds.size === 0 || expectedIds.size !== referenceIds.length) {
       throw new FiscalValidationError(
         'El EnvioDTE debe incluir referencias de Documento únicas para validar sus firmas'
       );
     }
-    const fragments = findXmlFragments(envioDteXml, 'EnvioDTE/SetDTE/DTE');
+    const fragments = findXmlFragments(envioDteXml, `${rootName}/SetDTE/DTE`);
     if (fragments.length !== expectedIds.size) {
       throw new FiscalValidationError(
         `El EnvioDTE contiene ${fragments.length} DTE, pero se recibieron ${expectedIds.size} facturas`
@@ -195,7 +217,10 @@ export class EnvioDteBuilder {
         throw new FiscalValidationError(`El DTE con referencia ${id} no tiene una firma XMLDSig individual válida`);
       }
     }
-    if (!EnvioDteBuilder.verify(envioDteXml)) {
+    const isValidSet = rootName === 'EnvioDTE'
+      ? EnvioDteBuilder.verify(envioDteXml)
+      : EnvioDteBuilder.verify(envioDteXml, rootName);
+    if (!isValidSet) {
       throw new FiscalValidationError('La firma XMLDSig del SetDTE no es válida');
     }
   }

@@ -135,7 +135,7 @@ export class MongoFolioRepository implements FolioRepository {
       tenantId,
       tipoDte: tipoDte.code,
       cafXml: cafKeyPattern(environment),
-      ...(tipoDte.isNote() ? { $and: [{ cafXml: cafDocumentPattern(tipoDte.code) }] } : {}),
+      ...(tipoDte.isNote() || tipoDte.isBoleta() ? { $and: [{ cafXml: cafDocumentPattern(tipoDte.code) }] } : {}),
       ...(rutEmisor ? { rutEmisor } : {})
     };
     // Asignación atómica mediante findOneAndUpdate con $expr y $inc

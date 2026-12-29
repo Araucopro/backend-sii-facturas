@@ -40,7 +40,7 @@ export class DteXmlRenderer {
     const encabezado = docEle.ele('Encabezado');
 
     // 3.1 IdDoc
-    encabezado
+    const idDoc = encabezado
       .ele('IdDoc')
       .ele('TipoDTE')
       .txt(invoice.tipoDte.code.toString())
@@ -51,6 +51,9 @@ export class DteXmlRenderer {
       .ele('FchEmis')
       .txt(fchEmisStr)
       .up();
+    const despacho = invoice.despacho;
+    if (despacho?.tipoDespacho) idDoc.ele('TipoDespacho').txt(String(despacho.tipoDespacho));
+    if (despacho) idDoc.ele('IndTraslado').txt(String(despacho.indTraslado));
 
     // 3.2 Emisor (respetando secuencia estricta de DTE_v10.xsd)
     const emisorEle = encabezado.ele('Emisor');
@@ -85,6 +88,21 @@ export class DteXmlRenderer {
     recepEle.ele('CmnaRecep').txt(invoice.receptor.comuna);
     if (invoice.receptor.ciudad) {
       recepEle.ele('CiudadRecep').txt(invoice.receptor.ciudad);
+    }
+
+    const transporte = despacho?.transporte;
+    if (transporte && Object.values(transporte).some(Boolean)) {
+      const nodo = encabezado.ele('Transporte');
+      if (transporte.patente) nodo.ele('Patente').txt(transporte.patente);
+      if (transporte.rutTransportista) nodo.ele('RUTTrans').txt(transporte.rutTransportista);
+      if (transporte.rutChofer) {
+        const chofer = nodo.ele('Chofer');
+        chofer.ele('RUTChofer').txt(transporte.rutChofer);
+        chofer.ele('NombreChofer').txt(transporte.nombreChofer!);
+      }
+      if (transporte.dirDestino) nodo.ele('DirDest').txt(transporte.dirDestino);
+      if (transporte.cmnaDestino) nodo.ele('CmnaDest').txt(transporte.cmnaDestino);
+      if (transporte.ciudadDestino) nodo.ele('CiudadDest').txt(transporte.ciudadDestino);
     }
 
     // 3.4 Totales
@@ -125,10 +143,13 @@ export class DteXmlRenderer {
         detEle.ele('DscItem').txt(item.descripcion);
       }
 
-      if (exenta || invoice.tipoDte.code === 56) {
+      if (exenta || invoice.tipoDte.code === 56 || invoice.tipoDte.isGuiaDespacho()) {
         // Dec12_6Type: conservar la precisión usada al calcular MontoItem.
         detEle.ele('QtyItem').txt(item.cantidad.toDecimalString(6).replace(/\.?0+$/, ''));
-        detEle.ele('PrcItem').txt(item.precioUnitario.toDecimalString(6).replace(/\.?0+$/, ''));
+        // Una guía puede trasladar bienes sin precio; PrcItem no admite cero.
+        if (!item.precioUnitario.isZero()) {
+          detEle.ele('PrcItem').txt(item.precioUnitario.toDecimalString(6).replace(/\.?0+$/, ''));
+        }
       } else {
         const qtyScaled = item.cantidad.getRawScaledAmount();
         const qtyStr =

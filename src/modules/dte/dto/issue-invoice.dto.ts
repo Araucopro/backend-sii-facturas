@@ -8,23 +8,49 @@ import {
   IsOptional,
   Max,
   Min,
+  ValidateIf,
   ValidateNested
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ReceptorDto } from './receptor.dto.js';
 import { InvoiceItemDto } from './invoice-item.dto.js';
+import { TransporteDto } from './transporte.dto.js';
 import type { SiiEnvironment } from '../../../domain/sii/values/sii-domain.types.js';
 
 export class IssueInvoiceDto {
   @ApiPropertyOptional({
-    description: '33 para factura afecta o mixta, 34 para factura no afecta o exenta',
-    enum: [33, 34],
+    description: '33 factura afecta o mixta, 34 factura exenta, 52 guía de despacho',
+    enum: [33, 34, 52],
     default: 33
   })
   @IsOptional()
-  @IsIn([33, 34], { message: 'tipoDte debe ser 33 o 34' })
+  @IsIn([33, 34, 52], { message: 'tipoDte debe ser 33, 34 o 52' })
   tipoDte?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Obligatorio en DTE 52: 1 venta, 2 venta por efectuar, 3 consignación, 4 entrega gratuita, ' +
+      '5 traslado interno, 6 otro traslado sin venta, 7 devolución',
+    enum: [1, 2, 3, 4, 5, 6, 7]
+  })
+  @ValidateIf((dto: IssueInvoiceDto) => dto.tipoDte === 52 || dto.indTraslado !== undefined)
+  @IsIn([1, 2, 3, 4, 5, 6, 7], { message: 'indTraslado debe estar entre 1 y 7' })
+  indTraslado?: number;
+
+  @ApiPropertyOptional({
+    description: 'Solo DTE 52: 1 por el comprador, 2 por el emisor al comprador, 3 por el emisor a otro lugar',
+    enum: [1, 2, 3]
+  })
+  @IsOptional()
+  @IsIn([1, 2, 3], { message: 'tipoDespacho debe ser 1, 2 o 3' })
+  tipoDespacho?: number;
+
+  @ApiPropertyOptional({ type: () => TransporteDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TransporteDto)
+  transporte?: TransporteDto;
 
   @ApiPropertyOptional({
     description:

@@ -3,6 +3,7 @@ import { Receiver } from './receiver.entity.js';
 import { InvoiceItem } from './invoice-item.entity.js';
 import { InvoiceTotals } from '../values/invoice-totals.vo.js';
 import { TipoDte } from '../values/dte-type.vo.js';
+import { assertDespacho, type Despacho } from '../values/despacho.js';
 import { FiscalValidationError } from '../errors/fiscal-domain.error.js';
 import type { SiiEnvironment } from '../../sii/values/sii-domain.types.js';
 
@@ -31,6 +32,7 @@ export interface CreateInvoiceDraftProps {
   items: InvoiceItem[];
   tasaIva?: number;
   idempotencyKey?: string;
+  despacho?: Despacho;
 }
 
 export interface CancellationReference {
@@ -42,6 +44,7 @@ export interface CancellationReference {
 }
 
 export interface InvoiceProps {
+  despacho?: Despacho;
   environment?: SiiEnvironment;
   referencia?: CancellationReference;
   tenantId: string;
@@ -72,6 +75,7 @@ export class Invoice {
   public readonly transmission?: InvoiceProps['transmission'];
   public readonly updatedAt?: Date;
   public readonly referencia?: CancellationReference;
+  public readonly despacho?: Despacho;
   public readonly tenantId: string;
   public readonly tipoDte: TipoDte;
   private _folio?: number;
@@ -96,6 +100,7 @@ export class Invoice {
     this.updatedAt = props.updatedAt;
     this.environment = props.environment;
     this.referencia = props.referencia && Object.freeze({ ...props.referencia });
+    this.despacho = props.despacho;
     this.tenantId = props.tenantId;
     this.tipoDte = props.tipoDte;
     this._folio = props.folio;
@@ -148,6 +153,7 @@ export class Invoice {
 
     const tipoDte = props.tipoDte ?? TipoDte.facturaElectronica();
     const calculatedTotals = InvoiceTotals.forInvoice(tipoDte, props.items, props.tasaIva);
+    assertDespacho(tipoDte, props.despacho, calculatedTotals.getTotalClp());
 
     return new Invoice({
       tenantId: props.tenantId,
@@ -159,6 +165,7 @@ export class Invoice {
       items: props.items,
       totales: calculatedTotals,
       estado: InvoiceStatus.DRAFT,
+      despacho: props.despacho,
       idempotencyKey: props.idempotencyKey
     });
   }
